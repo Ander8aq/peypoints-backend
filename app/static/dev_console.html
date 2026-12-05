@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PeyPoints · Consola Local de Pruebas (CoDi + WebSockets)</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel-alt: #192233;
+      --border: #26334d;
+      --text: #e6edf7;
+      --muted: #93a4bd;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: #0e1420;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand { display: flex; flex-direction: column; gap: 2px; }
+    .brand h1 { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
+    .brand span { font-size: 0.82rem; color: var(--muted); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.ok { background: var(--success); box-shadow: 0 0 8px var(--success); }
+    .dot.err { background: var(--danger); }
+    main {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .col-12 { grid-column: span 12; }
+    .col-7 { grid-column: span 7; }
+    .col-6 { grid-column: span 6; }
+    .col-5 { grid-column: span 5; }
+    @media (max-width: 980px) {
+      .col-7, .col-6, .col-5 { grid-column: span 12; }
+    }
+    h2 {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 650;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%;
+      background: #0b101b;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 7px;
+      font-size: 0.88rem;
+      font-family: inherit;
+    }
+    textarea { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, a.btn-link {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 7px;
+      font-size: 0.83rem;
+      font-weight: 600;
+      text-decoration: none;
+      transition: filter 0.15s ease, border-color 0.15s ease;
+    }
+    button:hover, a.btn-link:hover { filter: brightness(1.15); border-color: var(--accent); }
+    button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    button.success { background: #15803d; border-color: #22c55e; color: #fff; }
+    button.warn { background: #b45309; border-color: #f59e0b; color: #fff; }
+    button.small { padding: 4px 9px; font-size: 0.75rem; }
+    .log-box {
+      background: #070a10;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      height: 255px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .log-entry { padding: 6px 0; border-bottom: 1px dashed #1d283d; }
+    .log-entry:last-child { border-bottom: none; }
+    .log-time { color: var(--muted); }
+    .log-ev { color: var(--accent); font-weight: 700; }
+    .log-paid { color: var(--success); font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.81rem; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .pill.PENDING { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    .pill.PAID, .pill.REWARDED { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+    .pill.EXPIRED { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.78rem; }
+    .muted { color: var(--muted); font-size: 0.8rem; }
+    .qr-preview {
+      background: #070a10;
+      border: 1px dashed var(--accent);
+      padding: 8px 10px;
+      border-radius: 7px;
+      font-size: 0.78rem;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>PeyPoints · Consola Local de Pruebas</h1>
+      <span>Validación end-to-end de cobros CoDi (PN/QR), Standard Webhooks, Motor de Lealtad y WebSockets</span>
+    </div>
+    <div class="toolbar">
+      <div class="badge"><span id="apiDot" class="dot"></span><span id="apiStatus">API: verificando...</span></div>
+      <div class="badge"><span id="wsDot" class="dot"></span><span id="wsStatus">WS: desconectado</span></div>
+      <a class="btn-link" id="swaggerLink" href="/docs" target="_blank" rel="noopener">Swagger /docs</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Conexión Base (Localhost o Túnel / Hostinger) -->
+    <section class="card col-12">
+      <div class="row" style="align-items: end;">
+        <div style="grid-column: span 2;">
+          <label for="baseUrlInput">URL Base del Backend (Localhost, Cloudflare Tunnel o Subdominio API)</label>
+          <input id="baseUrlInput" type="text" placeholder="http://localhost:8000" />
+        </div>
+        <div class="btns">
+          <button class="primary" onclick="applyBaseUrl()">Conectar / Refrescar</button>
+          <button onclick="sendWsPing()">WS Ping</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1. Caja / Crear Orden CoDi -->
+    <section class="card col-6">
+      <h2>
+        <span>1. Mostrador · Iniciar Cobro CoDi</span>
+        <span class="btns">
+          <button class="small" onclick="fillSeedClient('7221234567', 'Mauricio Martínez')">Mauricio (4/5 visitas)</button>
+          <button class="small" onclick="fillSeedClient('5511223344', 'Ander González')">Ander (0/5 nuevo)</button>
+        </span>
+      </h2>
+      <div class="row">
+        <div>
+          <label for="prodSelect">Producto del Catálogo</label>
+          <select id="prodSelect" onchange="onProductChange()"></select>
+        </div>
+        <div>
+          <label for="canalSelect">Canal CoDi</label>
+          <select id="canalSelect">
+            <option value="PN">PN · Notificación Push al Celular</option>
+            <option value="QR">QR · Código QR en Mostrador</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="telInput">Teléfono Cliente (10 dígitos)</label>
+          <input id="telInput" type="text" value="7221234567" maxlength="15" />
+        </div>
+        <div>
+          <label for="nombreInput">Nombre (si es nuevo)</label>
+          <input id="nombreInput" type="text" value="Mauricio Martínez" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="montoInput">Monto MXN</label>
+          <input id="montoInput" type="number" step="0.01" min="0.01" value="65.00" />
+        </div>
+        <div>
+          <label for="conceptoInput">Concepto (máx. 40 car.)</label>
+          <input id="conceptoInput" type="text" maxlength="40" value="Latte Sin Culpa" />
+        </div>
+      </div>
+      <div class="btns">
+        <button class="primary" onclick="crearOrden()">Emitir Cobro CoDi (/api/ordenes/cobrar)</button>
+        <button class="success" id="btnSimularUltima" onclick="simularUltimaOrden()" disabled>Simular Pago de Última Orden</button>
+      </div>
+      <div id="qrBox" class="qr-preview mono"></div>
+      <div id="cobroResult" class="muted">Aún no has emitido una orden en esta sesión.</div>
+    </section>
+
+    <!-- 2. Tablero WebSocket en Tiempo Real -->
+    <section class="card col-6">
+      <h2>
+        <span>2. Tablero Reactivo · WebSocket (/ws/tablero)</span>
+        <button class="small" onclick="clearWsLog()">Limpiar consola</button>
+      </h2>
+      <div id="wsLog" class="log-box"></div>
+      <div class="muted">Cuando Pey (o el simulador firmado con HMAC-SHA256) confirma un cobro en <span class="mono">/webhooks/pey</span>, el servidor transmite aquí <span class="mono">PAGO_CONFIRMADO</span> sin recargar.</div>
+    </section>
+
+    <!-- 3. Órdenes Recientes -->
+    <section class="card col-7">
+      <h2>
+        <span>3. Órdenes Recientes (/api/ordenes)</span>
+        <button class="small" onclick="loadOrdenes()">Actualizar tabla</button>
+      </h2>
+      <div style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Referencia</th>
+              <th>Cliente</th>
+              <th>Monto</th>
+              <th>Canal</th>
+              <th>Estado</th>
+              <th>Acciones de Prueba</th>
+            </tr>
+          </thead>
+          <tbody id="ordenesBody">
+            <tr><td colspan="6" class="muted">Cargando órdenes...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 4. Expediente de Cliente & Cupones -->
+    <section class="card col-5">
+      <h2>
+        <span>4. Expediente de Lealtad & Cupones</span>
+        <button class="small" onclick="loadCliente()">Consultar teléfono</button>
+      </h2>
+      <div class="row">
+        <div>
+          <label for="expTelInput">Teléfono a consultar</label>
+          <input id="expTelInput" type="text" value="7221234567" />
+        </div>
+      </div>
+      <div id="clienteBox" class="muted">Consultando expediente...</div>
+    </section>
+
+    <!-- 5. Motor de Lealtad Configurable -->
+    <section class="card col-12">
+      <h2>
+        <span>5. Motor de Lealtad Strategy (/api/negocio/config)</span>
+        <span class="btns">
+          <button class="small" onclick="presetStrategy('VISITS')">Preset VISITS</button>
+          <button class="small" onclick="presetStrategy('POINTS')">Preset POINTS</button>
+          <button class="small" onclick="presetStrategy('SPEND_GOAL')">Preset SPEND_GOAL</button>
+          <button class="small" onclick="presetStrategy('MEMBERSHIP')">Preset MEMBERSHIP</button>
+        </span>
+      </h2>
+      <div class="row">
+        <div>
+          <label for="modoSelect">Modo Activo</label>
+          <select id="modoSelect">
+            <option value="VISITS">VISITS (Sellos por visita)</option>
+            <option value="POINTS">POINTS (Cashback en puntos)</option>
+            <option value="SPEND_GOAL">SPEND_GOAL (Meta de gasto acumulado)</option>
+            <option value="MEMBERSHIP">MEMBERSHIP (Niveles VIP Bronce/Plata/Oro)</option>
+          </select>
+        </div>
+        <div>
+          <label for="activoSelect">Estado del Programa</label>
+          <select id="activoSelect">
+            <option value="true">Activo (Otorga recompensas)</option>
+            <option value="false">Pausado (Solo confirma pagos CoDi)</option>
+          </select>
+        </div>
+        <div style="grid-column: span 2;">
+          <label for="reglaInput">Parámetros JSON de la Regla</label>
+          <textarea id="reglaInput" rows="2"></textarea>
+        </div>
+      </div>
+      <div class="btns">
+        <button class="primary" onclick="guardarConfigNegocio()">Guardar Regla de Lealtad</button>
+        <span id="configStatus" class="muted"></span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let baseUrl = "";
+    let ws = null;
+    let catalogo = [];
+    let ultimaRef = null;
+
+    const PRESETS = {
+      VISITS: { visitas_meta: 5, monto_minimo_ticket: 0.01, premio_descripcion: "Bebida Gratis de 12 oz" },
+      POINTS: { porcentaje_cashback: 0.10 },
+      SPEND_GOAL: { meta_mxn: 200.0, premio_descripcion: "Bono de $50 MXN en mostrador" },
+      MEMBERSHIP: { umbral_plata: 3, umbral_oro: 6 }
+    };
+
+    function detectInitialBaseUrl() {
+      const saved = localStorage.getItem("peypoints_base_url");
+      if (saved) return saved;
+      if (window.location.hostname === "peypoints.atomstech.info") {
+        return "https://api-peypoints.atomstech.info";
+      }
+      if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+        return window.location.origin;
+      }
+      return "http://localhost:8000";
+    }
+
+    function appendWsLog(tag, detail, isPaid = false) {
+      const box = document.getElementById("wsLog");
+      const entry = document.createElement("div");
+      entry.className = "log-entry";
+      const now = new Date().toLocaleTimeString();
+      const cls = isPaid ? "log-paid" : "log-ev";
+      const text = typeof detail === "string" ? detail : JSON.stringify(detail, null, 2);
+      entry.innerHTML = `<span class="log-time">[${now}]</span> <span class="${cls}">${tag}</span>\n${text}`;
+      box.prepend(entry);
+    }
+
+    function clearWsLog() {
+      document.getElementById("wsLog").innerHTML = "";
+    }
+
+    function connectWebSocket() {
+      if (ws) {
+        try { ws.close(); } catch (_) {}
+      }
+      const wsProto = baseUrl.startsWith("https://") ? "wss://" : "ws://";
+      const hostPart = baseUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+      const wsUrl = `${wsProto}${hostPart}/ws/tablero`;
+
+      const dot = document.getElementById("wsDot");
+      const status = document.getElementById("wsStatus");
+      status.textContent = "WS: conectando...";
+      dot.className = "dot";
+
+      ws = new WebSocket(wsUrl);
+      ws.onopen = () => {
+        dot.className = "dot ok";
+        status.textContent = `WS activo (${wsUrl})`;
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data);
+          const isPaid = parsed.evento === "PAGO_CONFIRMADO";
+          appendWsLog(parsed.evento || "MENSAJE", parsed.data || parsed, isPaid);
+          if (isPaid) {
+            loadOrdenes();
+            if (parsed.data && parsed.data.telefono) {
+              document.getElementById("expTelInput").value = parsed.data.telefono;
+              loadCliente();
+            }
+          }
+        } catch (_) {
+          appendWsLog("RAW", ev.data);
+        }
+      };
+      ws.onclose = () => {
+        dot.className = "dot err";
+        status.textContent = "WS: desconectado";
+      };
+      ws.onerror = () => {
+        dot.className = "dot err";
+        status.textContent = "WS: error de red";
+      };
+    }
+
+    function sendWsPing() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        appendWsLog("WARN", "WebSocket no está conectado. Pulsa 'Conectar / Refrescar'.");
+        return;
+      }
+      ws.send("ping");
+      appendWsLog("CLIENT -> SERVER", "ping");
+    }
+
+    async function apiFetch(path, options = {}) {
+      const res = await fetch(`${baseUrl}${path}`, {
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        ...options
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data);
+        throw new Error(`HTTP ${res.status}: ${msg}`);
+      }
+      return data;
+    }
+
+    async function checkHealth() {
+      const dot = document.getElementById("apiDot");
+      const label = document.getElementById("apiStatus");
+      try {
+        const h = await apiFetch("/health");
+        dot.className = "dot ok";
+        label.textContent = `API OK · pey_mode=${h.pey_mode}`;
+      } catch (err) {
+        dot.className = "dot err";
+        label.textContent = `API sin conexión`;
+        appendWsLog("ERROR API", err.message);
+      }
+    }
+
+    async function loadProductos() {
+      try {
+        catalogo = await apiFetch("/api/productos");
+        const sel = document.getElementById("prodSelect");
+        sel.innerHTML = catalogo.map((p, idx) =>
+          `<option value="${idx}">${p.nombre} — $${p.precio_mxn.toFixed(2)} MXN</option>`
+        ).join("");
+        if (catalogo.length > 1) sel.value = "1";
+        onProductChange();
+      } catch (err) {
+        appendWsLog("ERROR CATÁLOGO", err.message);
+      }
+    }
+
+    function onProductChange() {
+      const idx = Number(document.getElementById("prodSelect").value);
+      const prod = catalogo[idx];
+      if (!prod) return;
+      document.getElementById("montoInput").value = prod.precio_mxn.toFixed(2);
+      document.getElementById("conceptoInput").value = prod.nombre;
+    }
+
+    function fillSeedClient(tel, nombre) {
+      document.getElementById("telInput").value = tel;
+      document.getElementById("nombreInput").value = nombre;
+      document.getElementById("expTelInput").value = tel;
+      loadCliente();
+    }
+
+    async function crearOrden() {
+      const payload = {
+        telefono: document.getElementById("telInput").value.trim(),
+        nombre_cliente: document.getElementById("nombreInput").value.trim() || null,
+        monto_mxn: Number(document.getElementById("montoInput").value),
+        canal: document.getElementById("canalSelect").value,
+        concepto: document.getElementById("conceptoInput").value.trim()
+      };
+      const out = document.getElementById("cobroResult");
+      const qrBox = document.getElementById("qrBox");
+      try {
+        const res = await apiFetch("/api/ordenes/cobrar", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        ultimaRef = res.num_ref;
+        document.getElementById("btnSimularUltima").disabled = false;
+        out.innerHTML = `Orden creada: <strong class="mono">${res.num_ref}</strong> · Estado: <span class="pill ${res.estado}">${res.estado}</span> · TX: <span class="mono">${res.pey_transaction_id}</span>`;
+        if (res.qr_data) {
+          qrBox.style.display = "block";
+          qrBox.textContent = `Cadena QR CoDi: ${res.qr_data}`;
+        } else {
+          qrBox.style.display = "none";
+        }
+        await loadOrdenes();
+      } catch (err) {
+        out.textContent = `Error: ${err.message}`;
+      }
+    }
+
+    async function simularUltimaOrden() {
+      if (!ultimaRef) return;
+      await simularPago(ultimaRef);
+    }
+
+    async function simularPago(numRef) {
+      try {
+        const res = await apiFetch(`/api/dev/simular-pago/${encodeURIComponent(numRef)}`, { method: "POST" });
+        appendWsLog("SIMULADOR WEBHOOK FIRMADO", {
+          num_ref: res.num_ref,
+          signature: res.webhook_signature,
+          ack: res.ack
+        });
+        await loadOrdenes();
+        await loadCliente();
+      } catch (err) {
+        appendWsLog("ERROR SIMULACIÓN", err.message);
+      }
+    }
+
+    async function expirarOrden(numRef) {
+      try {
+        await apiFetch(`/api/ordenes/${encodeURIComponent(numRef)}/expirar`, { method: "POST" });
+        await loadOrdenes();
+      } catch (err) {
+        appendWsLog("ERROR EXPIRAR", err.message);
+      }
+    }
+
+    async function reenviarOrden(numRef) {
+      try {
+        const res = await apiFetch(`/api/ordenes/${encodeURIComponent(numRef)}/reenviar`, { method: "POST" });
+        appendWsLog("ORDEN REEMITIDA", res);
+        await loadOrdenes();
+      } catch (err) {
+        appendWsLog("ERROR REENVIAR", err.message);
+      }
+    }
+
+    async function loadOrdenes() {
+      const tbody = document.getElementById("ordenesBody");
+      try {
+        const ordenes = await apiFetch("/api/ordenes?limit=12");
+        if (!ordenes.length) {
+          tbody.innerHTML = `<tr><td colspan="6" class="muted">Sin órdenes registradas.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = ordenes.map(o => {
+          let actions = "";
+          if (o.estado === "PENDING") {
+            actions = `
+              <button class="small success" onclick="simularPago('${o.num_ref}')">Simular Pago</button>
+              <button class="small warn" onclick="expirarOrden('${o.num_ref}')">Expirar</button>
+            `;
+          } else if (o.estado === "EXPIRED") {
+            actions = `<button class="small primary" onclick="reenviarOrden('${o.num_ref}')">Reenviar</button>`;
+          } else {
+            actions = `<span class="muted">Completada</span>`;
+          }
+          return `
+            <tr>
+              <td class="mono">${o.num_ref}</td>
+              <td>${o.cliente_nombre}<br><span class="muted mono">${o.cliente_telefono}</span></td>
+              <td>$${o.monto_mxn.toFixed(2)}</td>
+              <td>${o.canal}</td>
+              <td><span class="pill ${o.estado}">${o.estado}</span></td>
+              <td class="btns">${actions}</td>
+            </tr>
+          `;
+        }).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="muted">Error al cargar órdenes: ${err.message}</td></tr>`;
+      }
+    }
+
+    async function canjearCupon(codigo) {
+      try {
+        const res = await apiFetch(`/api/recompensas/${encodeURIComponent(codigo)}/canjear`, { method: "POST" });
+        appendWsLog("CUPÓN CANJEADO", res, true);
+        await loadCliente();
+      } catch (err) {
+        appendWsLog("ERROR CANJE", err.message);
+      }
+    }
+
+    async function loadCliente() {
+      const tel = document.getElementById("expTelInput").value.trim();
+      const box = document.getElementById("clienteBox");
+      if (!tel) return;
+      try {
+        const c = await apiFetch(`/api/clientes/${encodeURIComponent(tel)}`);
+        const p = c.progreso;
+        const cuponesHtml = c.cupones_activos.length
+          ? c.cupones_activos.map(cp => `
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:#0b101b;border:1px solid var(--border);border-radius:6px;margin-top:6px;">
+                <div><strong class="mono" style="color:var(--success);">${cp.codigo_cupon}</strong><br><span class="muted">${cp.descripcion}</span></div>
+                <button class="small success" onclick="canjearCupon('${cp.codigo_cupon}')">Canjear</button>
+              </div>
+            `).join("")
+          : `<div class="muted" style="margin-top:4px;">Sin cupones pendientes de canje.</div>`;
+
+        box.innerHTML = `
+          <div><strong>${c.nombre}</strong> (<span class="mono">${c.telefono}</span>) · Nivel: <strong>${p.nivel_vip}</strong></div>
+          <div class="muted" style="margin-top:6px;">
+            Visitas: <strong>${p.visitas_acumuladas}/${p.visitas_meta}</strong> ·
+            Puntos: <strong>${p.puntos_saldo}</strong> ·
+            Gasto acum.: <strong>$${p.gasto_acumulado_mxn.toFixed(2)} / $${p.meta_mxn.toFixed(2)}</strong>
+          </div>
+          <div style="margin-top:10px;"><label>Cupones Activos</label>${cuponesHtml}</div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<span class="muted">${err.message}</span>`;
+      }
+    }
+
+    async function loadConfigNegocio() {
+      try {
+        const cfg = await apiFetch("/api/negocio/config");
+        document.getElementById("modoSelect").value = cfg.modo_lealtad;
+        document.getElementById("activoSelect").value = String(cfg.activo);
+        document.getElementById("reglaInput").value = JSON.stringify(cfg.regla_json);
+        document.getElementById("configStatus").textContent = `Comercio activo: ${cfg.nombre_negocio}`;
+      } catch (err) {
+        document.getElementById("configStatus").textContent = err.message;
+      }
+    }
+
+    function presetStrategy(modo) {
+      document.getElementById("modoSelect").value = modo;
+      document.getElementById("reglaInput").value = JSON.stringify(PRESETS[modo]);
+    }
+
+    async function guardarConfigNegocio() {
+      const status = document.getElementById("configStatus");
+      try {
+        const regla = JSON.parse(document.getElementById("reglaInput").value);
+        const payload = {
+          modo_lealtad: document.getElementById("modoSelect").value,
+          activo: document.getElementById("activoSelect").value === "true",
+          regla_json: regla
+        };
+        const res = await apiFetch("/api/negocio/config", {
+          method: "PUT",
+          body: JSON.stringify(payload)
+        });
+        status.textContent = `Guardado: modo ${res.modo_lealtad} (activo=${res.activo})`;
+        await loadCliente();
+      } catch (err) {
+        status.textContent = `Error: ${err.message}`;
+      }
+    }
+
+    async function applyBaseUrl() {
+      baseUrl = document.getElementById("baseUrlInput").value.trim().replace(/\/+$/, "");
+      if (!baseUrl) baseUrl = "http://localhost:8000";
+      localStorage.setItem("peypoints_base_url", baseUrl);
+      document.getElementById("swaggerLink").href = `${baseUrl}/docs`;
+      connectWebSocket();
+      await Promise.all([checkHealth(), loadProductos(), loadOrdenes(), loadCliente(), loadConfigNegocio()]);
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("baseUrlInput").value = detectInitialBaseUrl();
+      applyBaseUrl();
+    });
+  </script>
+</body>
+</html>
