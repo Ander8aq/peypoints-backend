@@ -1,0 +1,184 @@
+==============================================================================
+GUIA DE DESPLIEGUE EN PRODUCCION Y OPERACION LOCAL — PEYPOINTS BACKEND
+Dominio objetivo en Hostinger: atomstech.info
+==============================================================================
+
+1. RESUMEN DEL ESTADO ACTUAL (YA COMPLETADO)
+------------------------------------------------------------------------------
+- Entorno local Windows configurado y validado en:
+  C:\Users\usuario\Documents\Hackathon\peypoints-backend
+- Repositorio privado creado y sincronizado en GitHub:
+  https://github.com/Ander8aq/peypoints-backend (rama main)
+- Archivos sensibles protegidos fuera de Git (.gitignore):
+  .env, peypoints.db, .venv/
+- Esquema de dominios configurado en los manifiestos del proyecto:
+  * Interfaz Web (Hostinger hPanel) : https://peypoints.atomstech.info
+  * API y WebSockets (Contenedor)   : https://api-peypoints.atomstech.info
+
+Nota arquitectonica sobre Hostinger Web / Cloud Hosting (hPanel):
+El alojamiento web compartido de Hostinger ejecuta LiteSpeed para archivos
+estaticos (HTML, CSS, JS, React/Vite compilado) y PHP, pero no permite
+mantener procesos persistentes Python ASGI (uvicorn) ni conexiones WebSocket
+(/ws/tablero). Por ello, la interfaz web se aloja en el public_html de
+Hostinger y el backend Python corre en un contenedor Docker 24/7 (Render o
+Railway) enlazado mediante un registro CNAME en el DNS de Hostinger.
+
+
+==============================================================================
+2. PASO 1: DESPLEGAR EL CONTENEDOR BACKEND (RENDER O RAILWAY)
+==============================================================================
+Puedes elegir cualquiera de las dos plataformas siguientes. El repositorio ya
+incluye la configuracion automatica para ambas (render.yaml y railway.json).
+
+OPCION A — RENDER.COM (RECOMENDADO CON BLUEPRINT AUTOMATICO)
+1. Inicia sesion en https://dashboard.render.com con tu cuenta de GitHub.
+2. Haz clic en el boton "New +" (esquina superior derecha) y selecciona
+   "Blueprint".
+3. Conecta y selecciona el repositorio privado: Ander8aq/peypoints-backend.
+   (Si no aparece en la lista, haz clic en "Configure account" para autorizar
+   a Render sobre ese repositorio en GitHub).
+4. Asigna un Blueprint Name (por ejemplo: peypoints-prod). Render leera el
+   archivo render.yaml automaticamente con el puerto, Dockerfile, CORS y ruta
+   de salud (/health).
+5. Render te pedira llenar las variables marcadas como secretas. Abre tu
+   archivo local C:\Users\usuario\Documents\Hackathon\peypoints-backend\.env
+   en el Bloc de notas y copia los valores correspondientes a:
+   - PEY_API_KEY_TEST
+   - PEY_API_KEY_LIVE
+   - PEY_BANK_ACCOUNT_ID (puedes dejarlo vacio si aun no aplica)
+   - PEY_WEBHOOK_SECRET
+6. Haz clic en "Apply" / "Create". En aproximadamente 2 a 3 minutos el
+   contenedor quedara en estado "Live" y te dara una direccion temporal del
+   tipo: peypoints-backend-xxxx.onrender.com.
+
+OPCION B — RAILWAY.APP
+1. Inicia sesion en https://railway.app con tu cuenta de GitHub.
+2. Haz clic en "New Project" -> "Deploy from GitHub repo" y elige
+   Ander8aq/peypoints-backend. Railway detectara railway.json y Dockerfile.
+3. Entra a la pestana "Variables" -> "RAW Editor", pega el contenido de
+   .env.production.example y sustituye PEY_API_KEY_TEST, PEY_API_KEY_LIVE y
+   PEY_WEBHOOK_SECRET con los valores reales de tu archivo .env local.
+4. En la pestana "Settings" -> "Networking", haz clic en "Generate Domain"
+   indicando el puerto 8000 para obtener tu host base (.up.railway.app).
+
+
+==============================================================================
+3. PASO 2: CONECTAR EL SUBDOMINIO api-peypoints.atomstech.info EN HOSTINGER
+==============================================================================
+1. En el panel de Render (o Railway), entra a tu servicio desplegado, abre
+   "Settings" -> seccion "Custom Domains" y haz clic en "Add Custom Domain".
+2. Escribe exactamente:
+   api-peypoints.atomstech.info
+   El panel te mostrara el destino CNAME al que debes apuntar (por ejemplo:
+   peypoints-backend-xxxx.onrender.com o xxxx.up.railway.app). Copialo sin
+   "https://" ni barras diagonales al final.
+3. Entra a Hostinger hPanel (https://hpanel.hostinger.com):
+   - Ve al menu "Dominios" -> selecciona "atomstech.info" -> "DNS / Nameservers".
+   - En la seccion "Administrar registros DNS", agrega un nuevo registro con
+     estos datos exactos:
+       * Tipo                : CNAME
+       * Nombre (Host)       : api-peypoints
+       * Apunta a (Objetivo) : <pega aqui el host de Render o Railway>
+       * TTL                 : 300 (o deja el valor por defecto 14400)
+   - Haz clic en "Agregar registro".
+4. Regresa a Render/Railway en "Custom Domains" y pulsa "Verify" tras 1 o 2
+   minutos. La plataforma emitira e instalara el certificado SSL gratuito
+   automaticamente.
+5. Comprueba en tu navegador que responda con candado de seguridad HTTPS:
+   https://api-peypoints.atomstech.info/health
+   Debes recibir un JSON con "status": "ok".
+
+
+==============================================================================
+4. PASO 3: SUBIR LA INTERFAZ WEB A peypoints.atomstech.info EN HOSTINGER
+==============================================================================
+1. En Hostinger hPanel, entra a "Sitios web" (o "Dominios" -> "Subdominios").
+2. Crea el subdominio:
+   peypoints.atomstech.info
+   (No marques carpeta personalizada; por defecto creara public_html/peypoints).
+3. En Hostinger hPanel, abre el "Administrador de archivos" (File Manager) y
+   entra a la carpeta:
+   public_html/peypoints/
+4. Si existe un archivo llamado default.php dentro de esa carpeta, eliminalo.
+5. En tu computadora, abre la carpeta preparada lista para produccion:
+   C:\Users\usuario\Documents\Hackathon\peypoints-backend\deploy\hostinger\
+   Arrastra y suelta ambos archivos dentro de public_html/peypoints/:
+   - index.html
+   - .htaccess
+6. Abre en tu navegador:
+   https://peypoints.atomstech.info
+   Este archivo detecta automaticamente el dominio peypoints.atomstech.info y
+   se conecta por HTTPS y WebSocket seguro (wss://) hacia:
+   https://api-peypoints.atomstech.info
+
+NOTA PARA CUANDO ESTE LISTO EL FRONTEND DEFINITIVO:
+- En el codigo del Frontend configura las variables de produccion apuntando a:
+    API Base URL  : https://api-peypoints.atomstech.info
+    WebSocket URL : wss://api-peypoints.atomstech.info/ws/tablero
+- Compila el Frontend (por ejemplo: npm run build, que genera la carpeta dist).
+- Entra a public_html/peypoints/ en Hostinger, conserva el archivo .htaccess
+  y reemplaza index.html por todos los archivos generados dentro de dist/.
+
+
+==============================================================================
+5. PASO 4: EVITAR SUSPENSION POR INACTIVIDAD EN PLAN GRATUITO DE RENDER
+==============================================================================
+Si utilizas el plan "Free" de Render durante el Hackathon, ten presente que
+Render suspende el contenedor tras 15 minutos sin visitas (el siguiente acceso
+tarda unos 30 segundos en despertar y reinicia el archivo SQLite temporal del
+contenedor).
+
+Para mantenerlo despierto las 24 horas durante la evaluacion sin costo:
+1. Crea una cuenta gratuita en https://cron-job.org o https://uptimerobot.com.
+2. Registra un monitor HTTP GET cada 5 minutos apuntando a:
+   https://api-peypoints.atomstech.info/health
+Esto mantendra el contenedor activo en todo momento con latencia inmediata y
+conservara las ordenes y puntos acumulados durante toda la jornada de demo.
+
+
+==============================================================================
+6. PASO 5: PASAR DE MODO SIMULADO (MOCK) A COBROS CODI REALES EN PEY
+==============================================================================
+Por defecto el despliegue inicia con PEY_MODE=mock y ALLOW_DEV_SIMULATION=true
+para que puedas realizar pruebas completas y demostraciones sin cargos reales
+bancarios.
+
+Cuando desees operar con la API real de Pey (sandbox "test" o produccion "live"):
+1. Entra al panel de desarrolladores de Pey y registra la URL de Webhook:
+   https://api-peypoints.atomstech.info/webhooks/pey
+2. Copia el secreto de firma (formato whsec_...) que te entregue Pey.
+3. En las variables de entorno de Render (o Railway), actualiza:
+   - PEY_MODE=test              (o PEY_MODE=live para cobros reales Banxico)
+   - PEY_WEBHOOK_SECRET=whsec_...
+   - ALLOW_DEV_SIMULATION=false (desactiva los endpoints /dev-console y
+                                 /api/dev/simular-pago en produccion)
+4. Guarda los cambios para que el contenedor reinicie con la nueva configuracion.
+
+
+==============================================================================
+7. REFERENCIA RAPIDA PARA PRUEBAS EN LOCALHOST (WINDOWS)
+==============================================================================
+Ubicacion del proyecto:
+  C:\Users\usuario\Documents\Hackathon\peypoints-backend
+
+- Iniciar servidor local (puerto 8000):
+  .\scripts\start-local.cmd
+
+- Direcciones locales activas al iniciar:
+  Consola interactiva : http://localhost:8000/dev-console
+  Swagger OpenAPI     : http://localhost:8000/docs
+  Healthcheck         : http://localhost:8000/health
+  WebSocket           : ws://localhost:8000/ws/tablero
+
+- Abrir tunel HTTPS temporal desde tu PC (opcional):
+  winget install --id Cloudflare.cloudflared -e
+  .\scripts\start-tunnel.cmd
+
+- Ejecutar suite de pruebas automatizadas:
+  .\.venv\Scripts\python.exe -m pytest -v
+
+- Subir futuros cambios de codigo a GitHub (despliega automatico en Render/Railway):
+  git add .
+  git commit -m "descripcion del cambio"
+  git push origin main
+==============================================================================
