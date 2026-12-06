@@ -391,3 +391,19 @@ def test_empty_webhook_secret_usa_fallback_seguro_en_settings() -> None:
     cfg = Settings(pey_webhook_secret="   ")
     assert cfg.pey_webhook_secret.startswith("whsec_")
     assert len(cfg.pey_webhook_secret) > 10
+
+
+def test_mysql_url_normalization_y_ddl_compatible() -> None:
+    from sqlalchemy.dialects import mysql
+    from sqlalchemy.schema import CreateTable
+    from sqlmodel import SQLModel
+
+    from app.database import _build_engine, normalize_database_url
+
+    assert normalize_database_url("mysql://u:p@host:3306/db") == "mysql+pymysql://u:p@host:3306/db"
+    eng = _build_engine("mysql://u:p@host:3306/db")
+    assert eng.dialect.name == "mysql"
+
+    for table in SQLModel.metadata.sorted_tables:
+        ddl = str(CreateTable(table).compile(dialect=mysql.dialect()))
+        assert "CREATE TABLE" in ddl

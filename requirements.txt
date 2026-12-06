@@ -4,6 +4,7 @@ anyio==4.16.0
 ast_serialize==0.13.1
 certifi==2026.11.20
 click==8.5.1
+cryptography==51.0.1
 fastapi==0.165.2
 h11==0.16.0
 httpcore==1.0.9
@@ -22,6 +23,7 @@ pydantic==2.14.4
 pydantic-settings==2.16.4
 pydantic_core==2.50.5
 Pygments==2.21.0
+PyMySQL==1.2.4
 pytest==9.2.0
 pytest-asyncio==1.5.0
 python-dotenv==1.2.4

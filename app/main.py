@@ -203,10 +203,12 @@ async def _dispatch_pey_charge(
 def healthcheck(session: Session = Depends(get_session)) -> dict[str, object]:
     """Verifica conectividad con la base de datos y estado del servicio."""
     negocio_count = len(session.exec(select(NegocioConfig)).all())
+    db_backend = session.get_bind().dialect.name
     return {
         "status": "ok",
         "service": settings.app_name,
         "pey_mode": settings.pey_mode,
+        "db_backend": db_backend,
         "ws_connections": ws_manager.active_count,
         "negocios_configurados": negocio_count,
     }
