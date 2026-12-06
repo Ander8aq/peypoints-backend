@@ -2,6 +2,12 @@
 
 Backend transaccional para **Hackatón México 2026** construido con **FastAPI**, **SQLModel**, **HTTPX**, **Standard Webhooks** y **WebSockets** para orquestar cobros CoDi vía **Pey** (`POST /codi/pn`, `POST /codi/qr`) y un **Motor de Lealtad Strategy** multirregla.
 
+## Demo en Vivo
+
+- **Consola Interactiva (CoDi + Tablero WebSocket):** [https://hackathon.atomsdemo.com](https://hackathon.atomsdemo.com)
+- **Documentación Interactiva API (Swagger / OpenAPI):** [https://api-hackathon.atomsdemo.com/docs](https://api-hackathon.atomsdemo.com/docs)
+- **Healthcheck en Producción:** [https://api-hackathon.atomsdemo.com/health](https://api-hackathon.atomsdemo.com/health)
+
 ## Estructura del Proyecto
 
 ```text
