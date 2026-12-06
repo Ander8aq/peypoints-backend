@@ -70,6 +70,16 @@ def verify_standard_webhook_request(
 
     try:
         wh = Webhook(secret)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=(
+                "Configuración inválida de PEY_WEBHOOK_SECRET "
+                "(debe ser Base64 válido con prefijo whsec_)."
+            ),
+        ) from exc
+
+    try:
         parsed = wh.verify(
             raw_body,
             {

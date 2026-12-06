@@ -1,7 +1,10 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_TEST_WEBHOOK_SECRET = "whsec_dGVzdF9zZWNyZXRfa2V5X2Zvcl9wZXlwb2ludHNfMjAyNg=="
 
 
 class Settings(BaseSettings):
@@ -29,12 +32,20 @@ class Settings(BaseSettings):
     pey_api_key_test: str = ""
     pey_api_key_live: str = ""
     pey_bank_account_id: str = ""
-    pey_webhook_secret: str = "whsec_dGVzdF9zZWNyZXRfa2V5X2Zvcl9wZXlwb2ludHNfMjAyNg=="
+    pey_webhook_secret: str = DEFAULT_TEST_WEBHOOK_SECRET
     pey_webhook_tolerance_seconds: int = 300
     pey_default_expiration_seconds: int = 360
 
     default_negocio_id: int = 1
     allow_dev_simulation: bool = True
+
+    @field_validator("pey_webhook_secret", mode="before")
+    @classmethod
+    def _fallback_empty_webhook_secret(cls, v: object) -> object:
+        """Usa el secreto de prueba válido si la plataforma de despliegue envía cadena vacía."""
+        if isinstance(v, str) and not v.strip():
+            return DEFAULT_TEST_WEBHOOK_SECRET
+        return v
 
     @property
     def active_pey_api_key(self) -> str:

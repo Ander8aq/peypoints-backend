@@ -385,3 +385,9 @@ def test_dev_console_habilitada_y_bloqueada_en_produccion(client: TestClient) ->
         assert res_forbidden.status_code == 403
     finally:
         app.dependency_overrides.pop(get_settings, None)
+
+
+def test_empty_webhook_secret_usa_fallback_seguro_en_settings() -> None:
+    cfg = Settings(pey_webhook_secret="   ")
+    assert cfg.pey_webhook_secret.startswith("whsec_")
+    assert len(cfg.pey_webhook_secret) > 10

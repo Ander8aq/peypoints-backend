@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PeyPoints · Consola Local de Pruebas (CoDi + WebSockets)</title>
+  <title>PeyPoints · Consola Interactiva CoDi &amp; Lealtad</title>
   <style>
     :root {
       --bg: #0b0f17;
@@ -163,8 +163,8 @@
 <body>
   <header>
     <div class="brand">
-      <h1>PeyPoints · Consola Local de Pruebas</h1>
-      <span>Validación end-to-end de cobros CoDi (PN/QR), Standard Webhooks, Motor de Lealtad y WebSockets</span>
+      <h1>PeyPoints · Consola Interactiva CoDi &amp; Lealtad</h1>
+      <span>Operación en tiempo real de cobros CoDi (PN/QR), Standard Webhooks, Motor de Lealtad y WebSockets</span>
     </div>
     <div class="toolbar">
       <div class="badge"><span id="apiDot" class="dot"></span><span id="apiStatus">API: verificando...</span></div>
@@ -178,11 +178,12 @@
     <section class="card col-12">
       <div class="row" style="align-items: end;">
         <div style="grid-column: span 2;">
-          <label for="baseUrlInput">URL Base del Backend (Localhost, Cloudflare Tunnel o Subdominio API)</label>
-          <input id="baseUrlInput" type="text" placeholder="http://localhost:8000" />
+          <label for="baseUrlInput">URL Base del Backend (API HTTPS / Subdominio)</label>
+          <input id="baseUrlInput" type="text" placeholder="https://api-hackathon.atomsdemo.com" />
         </div>
         <div class="btns">
           <button class="primary" onclick="applyBaseUrl()">Conectar / Refrescar</button>
+          <button onclick="resetDefaultBaseUrl()">URL Oficial</button>
           <button onclick="sendWsPing()">WS Ping</button>
         </div>
       </div>
@@ -660,6 +661,12 @@
       } catch (err) {
         status.textContent = `Error: ${err.message}`;
       }
+    }
+
+    async function resetDefaultBaseUrl() {
+      localStorage.removeItem("peypoints_base_url");
+      document.getElementById("baseUrlInput").value = detectInitialBaseUrl();
+      await applyBaseUrl();
     }
 
     async function applyBaseUrl() {

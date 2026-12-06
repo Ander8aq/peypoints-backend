@@ -25,22 +25,31 @@ Railway) enlazado mediante un registro CNAME en el DNS de Hostinger.
 
 
 ==============================================================================
-2. PASO 1: CREAR hackathon.atomsdemo.com Y ACTIVAR SSH EN HOSTINGER
+2. PASO 1: SUBIR EL FRONTEND A hackathon.atomsdemo.com EN HOSTINGER
 ==============================================================================
+OPCION A (RECOMENDADA) — SUBIR ARCHIVO .ZIP EN ADMINISTRADOR DE ARCHIVOS
 1. Entra a Hostinger hPanel (https://hpanel.hostinger.com).
 2. Ve a "Sitios web" -> haz clic en "Administrar" junto a "atomsdemo.com".
 3. En el menu izquierdo entra a "Dominios" -> "Subdominios":
    - Escribe: hackathon (quedara hackathon.atomsdemo.com).
    - Deja desmarcada "Carpeta personalizada" (creara public_html/hackathon).
    - Haz clic en "Crear".
-4. En el menu izquierdo entra a "Avanzado" -> "Acceso SSH":
-   - Si esta desactivado, pulsa "Activar".
-   - Copia el Usuario SSH (ej. u123456789) y la IP del servidor (puerto 65002).
-   - En "Claves SSH" -> "Agregar clave SSH", pega tu clave publica local
-     (%USERPROFILE%\.ssh\id_ed25519_hostinger.pub).
-5. Despliega o actualiza el frontend en 1 comando desde PowerShell:
+4. En el menu izquierdo entra a "Archivos" -> "Administrador de archivos".
+5. Abre la carpeta public_html -> hackathon:
+   - Si existe un archivo default.php, eliminalo.
+   - Arrastra o sube el archivo:
+     C:\Users\usuario\Documents\Hackathon\hackathon-hostinger.zip
+     (Si necesitas regenerarlo ejecuta: .\scripts\build-hostinger-zip.ps1)
+   - Haz clic derecho sobre hackathon-hostinger.zip -> "Extract" (Extraer),
+     escribe un punto (.) como carpeta destino para extraer en la raiz actual
+     y confirma. Veras index.html y .htaccess directamente dentro.
+   - Elimina hackathon-hostinger.zip del servidor para dejar limpia la carpeta.
+
+OPCION B (ALTERNATIVA AUTOMATICA POR SSH)
+1. En hPanel entra a "Avanzado" -> "Acceso SSH", activa SSH y pega tu clave
+   publica (%USERPROFILE%\.ssh\id_ed25519_hostinger.pub) en "Claves SSH".
+2. Ejecuta desde PowerShell:
    .\scripts\deploy-hostinger.ps1 -SshUser <TU_USUARIO> -SshHost <IP_HOSTINGER> -SaveConfig
-   (En futuros despliegues basta con ejecutar: .\scripts\deploy-hostinger.ps1)
 
 
 ==============================================================================
