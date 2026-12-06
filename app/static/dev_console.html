@@ -344,6 +344,9 @@
     function detectInitialBaseUrl() {
       const saved = localStorage.getItem("peypoints_base_url");
       if (saved) return saved;
+      if (window.location.hostname === "hackathon.atomsdemo.com") {
+        return "https://api-hackathon.atomsdemo.com";
+      }
       if (window.location.hostname === "peypoints.atomstech.info") {
         return "https://api-peypoints.atomstech.info";
       }
