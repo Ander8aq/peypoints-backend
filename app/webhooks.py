@@ -2,6 +2,7 @@ import json
 import logging
 import time
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -109,7 +110,6 @@ def verify_standard_webhook_request(
 
 def _parse_date_paid(raw_value: Any) -> datetime:
     if isinstance(raw_value, (int, float)):
-        # Soporta epoch en segundos o milisegundos
         epoch = raw_value / 1000.0 if raw_value > 1e12 else float(raw_value)
         return datetime.fromtimestamp(epoch, tz=UTC)
     if isinstance(raw_value, str) and raw_value.strip():
@@ -122,6 +122,60 @@ def _parse_date_paid(raw_value: Any) -> datetime:
     return utc_now()
 
 
+def _to_cents(raw_amount: Any) -> int | None:
+    """Convierte un monto numérico a centavos enteros exactos o retorna None si es inválido."""
+    if raw_amount is None or isinstance(raw_amount, bool):
+        return None
+    try:
+        dec = Decimal(str(raw_amount))
+        if not dec.is_finite() or dec <= Decimal("0"):
+            return None
+        return int((dec * 100).to_integral_value(rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
+def _find_orden_for_webhook(
+    session: Session,
+    *,
+    pey_tx_id: str | None,
+    codi_qr_id: str | None,
+    order_ref: str | None,
+) -> Orden | None:
+    """Localiza una orden por transactionId actual, codiQrId, historial previo o num_ref."""
+    for candidate_tx in (pey_tx_id, codi_qr_id):
+        if candidate_tx:
+            orden = session.exec(
+                select(Orden).where(Orden.pey_transaction_id == candidate_tx)
+            ).first()
+            if orden:
+                return orden
+
+    if order_ref:
+        orden = session.exec(select(Orden).where(Orden.num_ref == order_ref)).first()
+        if orden:
+            return orden
+
+    # Búsqueda en transacciones_previas para detectar pagos de solicitudes reenviadas (N3).
+    candidates = {tx for tx in (pey_tx_id, codi_qr_id) if tx}
+    if candidates:
+        recent_orders = session.exec(
+            select(Orden).order_by(Orden.id.desc()).limit(200)  # type: ignore[union-attr]
+        ).all()
+        for item in recent_orders:
+            prev_list = item.transacciones_previas or []
+            if any(tx in prev_list for tx in candidates):
+                return item
+
+    return None
+
+
+def _mask_phone(telefono: str) -> str:
+    if len(telefono) >= 4:
+        return f"******{telefono[-4:]}"
+    return "******"
+
+
 async def process_verified_pey_event(
     *,
     payload: dict[str, Any],
@@ -129,7 +183,7 @@ async def process_verified_pey_event(
     session: Session,
     ws_manager: ConnectionManager,
 ) -> WebhookAckResponse:
-    """Procesa de forma idempotente un evento verificado de Pey."""
+    """Procesa de forma idempotente y segura un evento verificado de Pey."""
     event_type = str(payload.get("type") or payload.get("event") or "").strip()
     raw_data = payload.get("data")
     data_obj: dict[str, Any] = raw_data if isinstance(raw_data, dict) else payload
@@ -160,17 +214,12 @@ async def process_verified_pey_event(
     order_ref = str(order_ref_raw) if order_ref_raw else None
 
     if event_type in EXPIRED_EVENTS:
-        orden_exp = None
-        for candidate_tx in (pey_tx_id, codi_qr_id):
-            if candidate_tx:
-                orden_exp = session.exec(
-                    select(Orden).where(Orden.pey_transaction_id == candidate_tx)
-                ).first()
-                if orden_exp:
-                    break
-        if not orden_exp and order_ref:
-            orden_exp = session.exec(select(Orden).where(Orden.num_ref == order_ref)).first()
-
+        orden_exp = _find_orden_for_webhook(
+            session,
+            pey_tx_id=pey_tx_id,
+            codi_qr_id=codi_qr_id,
+            order_ref=order_ref,
+        )
         if orden_exp and orden_exp.estado == EstadoOrden.PENDING.value:
             orden_exp.estado = EstadoOrden.EXPIRED.value
             orden_exp.raw_webhook_payload = raw_body_str
@@ -186,22 +235,31 @@ async def process_verified_pey_event(
             detail=f"ignored_event:{event_type}",
         )
 
-    # Localizar orden por transactionId, codiQrId o num_ref (incluyendo externalMetadata)
-    orden: Orden | None = None
-    for candidate_tx in (pey_tx_id, codi_qr_id):
-        if candidate_tx:
-            orden = session.exec(
-                select(Orden).where(Orden.pey_transaction_id == candidate_tx)
-            ).first()
-            if orden:
-                break
-    if not orden and order_ref:
-        orden = session.exec(select(Orden).where(Orden.num_ref == order_ref)).first()
+    orden = _find_orden_for_webhook(
+        session,
+        pey_tx_id=pey_tx_id,
+        codi_qr_id=codi_qr_id,
+        order_ref=order_ref,
+    )
 
+    # Riesgo #3: si la orden no existe, responder 200 y registrar para evitar reintentos infinitos.
     if not orden:
+        logger.warning(
+            "Webhook recibido para orden inexistente (tx=%s, qr=%s, ref=%s).",
+            pey_tx_id,
+            codi_qr_id,
+            order_ref,
+        )
+        return WebhookAckResponse(
+            received=True,
+            idempotent_processed=False,
+            detail="order_not_found",
+        )
+
+    if orden.estado == EstadoOrden.AWAITING_CONFIRMATION.value:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Orden no encontrada para el webhook recibido.",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="La orden aún no fue confirmada en caja para cobro CoDi.",
         )
 
     effective_tx_id = pey_tx_id or orden.pey_transaction_id
@@ -211,23 +269,90 @@ async def process_verified_pey_event(
             detail="El webhook no contiene transactionId ni la orden posee pey_transaction_id.",
         )
 
-    # Chequeo de idempotencia estricta en ledger_puntos
-    existing_ledger = session.exec(
+    # B3: validación estricta del monto pagado contra el monto de la orden (en centavos exactos).
+    raw_amount = (
+        data_obj.get("amount") if data_obj.get("amount") is not None else payload.get("amount")
+    )
+    paid_cents = _to_cents(raw_amount)
+    expected_cents = _to_cents(orden.monto_mxn)
+    if paid_cents is None or expected_cents is None or paid_cents != expected_cents:
+        logger.error(
+            "Monto de webhook rechazado para orden=%s: esperado=%s MXN, recibido=%s",
+            orden.num_ref,
+            orden.monto_mxn,
+            raw_amount,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "El monto pagado en el webhook no coincide con el monto de la orden "
+                f"(esperado: ${orden.monto_mxn}, recibido: {raw_amount})."
+            ),
+        )
+
+    # Chequeo 1 de idempotencia: exactamente el mismo pey_transaction_id ya procesado.
+    existing_tx_ledger = session.exec(
         select(LedgerPuntos).where(LedgerPuntos.pey_transaction_id == effective_tx_id)
     ).first()
-    if existing_ledger:
+    if existing_tx_ledger:
         logger.info("Webhook duplicado ignorado idempotentemente tx=%s", effective_tx_id)
         return WebhookAckResponse(received=True, idempotent_processed=True)
+
+    # B4 + N3: si la orden ya está PAID/REWARDED o ya tiene asiento en ledger con otro tx_id,
+    # bloquear premio múltiple y emitir alerta de doble cobro.
+    existing_order_ledger = session.exec(
+        select(LedgerPuntos).where(LedgerPuntos.orden_id == orden.id)
+    ).first()
+    if (
+        orden.estado in {EstadoOrden.PAID.value, EstadoOrden.REWARDED.value}
+        or existing_order_ledger is not None
+    ):
+        prev_txs = list(orden.transacciones_previas or [])
+        if effective_tx_id not in prev_txs:
+            prev_txs.append(effective_tx_id)
+        orden.transacciones_previas = prev_txs
+        orden.doble_cobro_detectado = True
+        session.add(orden)
+        session.commit()
+
+        logger.warning(
+            "DOBLE COBRO DETECTADO en orden=%s: tx_original=%s, tx_duplicado=%s",
+            orden.num_ref,
+            orden.pey_transaction_id,
+            effective_tx_id,
+        )
+        await ws_manager.broadcast_json(
+            {
+                "evento": "DOBLE_COBRO_DETECTADO",
+                "data": {
+                    "num_ref": orden.num_ref,
+                    "pey_transaction_id_duplicado": effective_tx_id,
+                    "monto_mxn": float(orden.monto_mxn),
+                    "mensaje": (
+                        "Se detectó un segundo pago CoDi para una orden ya liquidada. "
+                        "No se otorgó recompensa duplicada; verificar devolución con el cliente."
+                    ),
+                    "timestamp": utc_now().isoformat().replace("+00:00", "Z"),
+                },
+            }
+        )
+        return WebhookAckResponse(
+            received=True,
+            idempotent_processed=True,
+            detail="already_rewarded_double_payment_alert",
+        )
 
     cliente = session.get(Cliente, orden.cliente_id)
     negocio = session.get(NegocioConfig, orden.negocio_id)
     if not cliente or not negocio:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Cliente o negocio asociado a la orden no existe.",
+        logger.error("Cliente o negocio inexistente para orden=%s", orden.num_ref)
+        return WebhookAckResponse(
+            received=True,
+            idempotent_processed=False,
+            detail="order_relations_missing",
         )
 
-    # Transición PENDING/EXPIRED -> PAID
+    # Transición PENDING/EXPIRED/FAILED -> PAID
     orden.pey_transaction_id = effective_tx_id
     orden.estado = EstadoOrden.PAID.value
     orden.date_paid = _parse_date_paid(data_obj.get("datePaid") or data_obj.get("date_paid"))
@@ -246,20 +371,20 @@ async def process_verified_pey_event(
     if not created:
         return WebhookAckResponse(received=True, idempotent_processed=True)
 
+    # B7: payload WebSocket sanitizado sin raw_audit_payload ni datos bancarios/CLABE.
     ws_payload = {
         "evento": "PAGO_CONFIRMADO",
         "data": {
             "num_ref": orden.num_ref,
             "pey_transaction_id": effective_tx_id,
             "cliente": cliente.nombre,
-            "telefono": cliente.telefono,
-            "monto_mxn": orden.monto_mxn,
+            "telefono_masked": _mask_phone(cliente.telefono),
+            "monto_mxn": float(orden.monto_mxn),
             "estado": orden.estado,
             "beneficio_otorgado": asiento.beneficio_otorgado,
-            "ahorro_comision_mxn": asiento.ahorro_comision_mxn,
+            "ahorro_comision_mxn": float(asiento.ahorro_comision_mxn),
             "nuevo_cupon": nuevo_cupon,
             "timestamp": (orden.date_paid or utc_now()).isoformat().replace("+00:00", "Z"),
-            "raw_audit_payload": payload,
         },
     }
 

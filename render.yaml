@@ -18,8 +18,10 @@ services:
       - key: PEY_MODE
         value: mock
       - key: ALLOW_DEV_SIMULATION
-        value: "true"
+        value: "false"
       - key: DEFAULT_NEGOCIO_ID
         value: "1"
       - key: PEY_WEBHOOK_SECRET
-        value: whsec_dGVzdF9zZWNyZXRfa2V5X2Zvcl9wZXlwb2ludHNfMjAyNg==
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true

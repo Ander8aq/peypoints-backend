@@ -15,7 +15,7 @@ if (-not (Test-Path $VenvPython)) {
 }
 
 Write-Host "Instalando dependencias fijadas..." -ForegroundColor Cyan
-& $VenvPython -m pip install -r requirements.txt
+& $VenvPython -m pip install -r requirements-dev.txt
 
 Write-Host "Asegurando SQLAlchemy puro Python compatible con Control Inteligente de Aplicaciones de Windows..." -ForegroundColor Cyan
 $env:DISABLE_SQLALCHEMY_CEXT = "1"

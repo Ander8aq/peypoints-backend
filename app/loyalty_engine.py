@@ -1,13 +1,17 @@
 import json
 import uuid
 from abc import ABC, abstractmethod
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from app.config import get_settings
 from app.models import (
     Cliente,
+    ClienteNegocioSaldo,
     EstadoOrden,
     LedgerPuntos,
     ModoLealtad,
@@ -15,7 +19,76 @@ from app.models import (
     NivelVIP,
     Orden,
     RecompensasCanjeadas,
+    utc_now,
 )
+
+_CENT = Decimal("0.01")
+_FOUR_DEC = Decimal("0.0001")
+_TPV_RATE = Decimal("0.035") * Decimal("1.16")
+
+
+def _to_decimal(value: Any, default: Decimal) -> Decimal:
+    if isinstance(value, bool):
+        return default
+    try:
+        dec = Decimal(str(value))
+        return dec if dec.is_finite() else default
+    except (InvalidOperation, ValueError, TypeError):
+        return default
+
+
+def _to_int(value: Any, default: int, *, min_val: int = 1) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        parsed = int(value)
+        return max(min_val, parsed)
+    except (ValueError, TypeError):
+        return default
+
+
+def get_or_create_cliente_saldo(
+    session: Session,
+    cliente: Cliente,
+    negocio_id: int,
+) -> ClienteNegocioSaldo:
+    """Obtiene o inicializa el saldo de lealtad aislado para el par (cliente, negocio)."""
+    saldo = session.exec(
+        select(ClienteNegocioSaldo).where(
+            ClienteNegocioSaldo.cliente_id == cliente.id,
+            ClienteNegocioSaldo.negocio_id == negocio_id,
+        )
+    ).first()
+    if saldo:
+        return saldo
+
+    default_negocio_id = get_settings().default_negocio_id
+    if negocio_id == default_negocio_id:
+        saldo = ClienteNegocioSaldo(
+            cliente_id=cliente.id,  # type: ignore[arg-type]
+            negocio_id=negocio_id,
+            puntos_saldo=_to_decimal(cliente.puntos_saldo, Decimal("0.00")).quantize(_CENT),
+            visitas_acumuladas=cliente.visitas_acumuladas,
+            gasto_acumulado_mxn=_to_decimal(
+                cliente.gasto_acumulado_mxn, Decimal("0.00")
+            ).quantize(_CENT),
+            nivel_vip=cliente.nivel_vip,
+            actualizado_en=utc_now(),
+        )
+    else:
+        saldo = ClienteNegocioSaldo(
+            cliente_id=cliente.id,  # type: ignore[arg-type]
+            negocio_id=negocio_id,
+            puntos_saldo=Decimal("0.00"),
+            visitas_acumuladas=0,
+            gasto_acumulado_mxn=Decimal("0.00"),
+            nivel_vip=NivelVIP.BRONCE.value,
+            actualizado_en=utc_now(),
+        )
+
+    session.add(saldo)
+    session.flush()
+    return saldo
 
 
 class LoyaltyStrategy(ABC):
@@ -26,21 +99,19 @@ class LoyaltyStrategy(ABC):
         self,
         session: Session,
         cliente: Cliente,
+        saldo: ClienteNegocioSaldo,
         orden: Orden,
+        negocio: NegocioConfig,
         config_params: dict[str, Any],
-    ) -> tuple[str, float]:
-        """Calcula y aplica la recompensa.
-
-        Retorna:
-        - beneficio_otorgado (str): Mensaje descriptivo del beneficio otorgado.
-        - ahorro_comision_mxn (float): Comparativa de comisión bancaria no pagada.
-        """
+    ) -> tuple[str, Decimal]:
+        """Calcula y aplica la recompensa con aritmética exacta Decimal."""
         raise NotImplementedError
 
     @staticmethod
-    def calcular_ahorro(monto_mxn: float) -> float:
+    def calcular_ahorro(monto_mxn: Decimal | float) -> Decimal:
         """Tasa estándar TPV: 3.5% + IVA (16%) = 4.06% real."""
-        return round(monto_mxn * 0.035 * 1.16, 4)
+        monto = _to_decimal(monto_mxn, Decimal("0.00"))
+        return (monto * _TPV_RATE).quantize(_FOUR_DEC, rounding=ROUND_HALF_UP)
 
 
 class PointsLoyaltyStrategy(LoyaltyStrategy):
@@ -50,19 +121,29 @@ class PointsLoyaltyStrategy(LoyaltyStrategy):
         self,
         session: Session,
         cliente: Cliente,
+        saldo: ClienteNegocioSaldo,
         orden: Orden,
+        negocio: NegocioConfig,
         config_params: dict[str, Any],
-    ) -> tuple[str, float]:
-        porcentaje_cashback = float(config_params.get("porcentaje_cashback", 0.05))
-        puntos_generados = round(orden.monto_mxn * porcentaje_cashback, 2)
+    ) -> tuple[str, Decimal]:
+        porcentaje_cashback = _to_decimal(
+            config_params.get("porcentaje_cashback"), Decimal("0.05")
+        )
+        monto = _to_decimal(orden.monto_mxn, Decimal("0.00"))
+        puntos_generados = (monto * porcentaje_cashback).quantize(_CENT, rounding=ROUND_HALF_UP)
 
-        cliente.puntos_saldo = round(cliente.puntos_saldo + puntos_generados, 2)
-        session.add(cliente)
+        saldo_actual = _to_decimal(saldo.puntos_saldo, Decimal("0.00"))
+        saldo.puntos_saldo = (saldo_actual + puntos_generados).quantize(
+            _CENT, rounding=ROUND_HALF_UP
+        )
+        saldo.actualizado_en = utc_now()
+        session.add(saldo)
 
         beneficio = (
-            f"Cashback: +{puntos_generados} puntos sumados (Saldo total: {cliente.puntos_saldo})"
+            f"Cashback: +{puntos_generados:.2f} puntos sumados "
+            f"(Saldo total: {saldo.puntos_saldo:.2f})"
         )
-        return beneficio, self.calcular_ahorro(orden.monto_mxn)
+        return beneficio, self.calcular_ahorro(monto)
 
 
 class VisitsLoyaltyStrategy(LoyaltyStrategy):
@@ -72,46 +153,52 @@ class VisitsLoyaltyStrategy(LoyaltyStrategy):
         self,
         session: Session,
         cliente: Cliente,
+        saldo: ClienteNegocioSaldo,
         orden: Orden,
+        negocio: NegocioConfig,
         config_params: dict[str, Any],
-    ) -> tuple[str, float]:
-        monto_minimo = float(
-            config_params.get("monto_minimo_ticket", config_params.get("monto_minimo", 0.01))
+    ) -> tuple[str, Decimal]:
+        monto_minimo = _to_decimal(
+            config_params.get("monto_minimo_ticket", config_params.get("monto_minimo")),
+            Decimal("0.01"),
         )
-        visitas_meta = max(1, int(config_params.get("visitas_meta", 5)))
+        visitas_meta = _to_int(config_params.get("visitas_meta"), 5, min_val=1)
         premio_desc = str(
             config_params.get("premio_descripcion", "Bebida o Postre de Cortesía")
         )
+        monto = _to_decimal(orden.monto_mxn, Decimal("0.00"))
 
-        if orden.monto_mxn >= monto_minimo:
-            cliente.visitas_acumuladas += 1
+        if monto >= monto_minimo:
+            saldo.visitas_acumuladas += 1
 
-            if cliente.visitas_acumuladas >= visitas_meta:
+            if saldo.visitas_acumuladas >= visitas_meta:
                 codigo_cupon = f"WIN-{uuid.uuid4().hex[:8].upper()}"
                 cupon = RecompensasCanjeadas(
                     cliente_id=cliente.id,  # type: ignore[arg-type]
+                    negocio_id=negocio.id,
                     codigo_cupon=codigo_cupon,
                     descripcion=premio_desc,
                     canjeado=False,
                 )
                 session.add(cupon)
-                cliente.visitas_acumuladas = 0
+                saldo.visitas_acumuladas = 0
                 beneficio = (
                     f"¡Meta de sellos cumplida! Cupón otorgado: {codigo_cupon} ({premio_desc})"
                 )
             else:
                 beneficio = (
-                    f"Sello registrado: {cliente.visitas_acumuladas}/{visitas_meta} "
+                    f"Sello registrado: {saldo.visitas_acumuladas}/{visitas_meta} "
                     "visitas para recompensa."
                 )
         else:
             beneficio = (
                 "Compra completada. Importe insuficiente para registrar sello "
-                f"(Mínimo: ${monto_minimo} MXN)."
+                f"(Mínimo: ${monto_minimo:.2f} MXN)."
             )
 
-        session.add(cliente)
-        return beneficio, self.calcular_ahorro(orden.monto_mxn)
+        saldo.actualizado_en = utc_now()
+        session.add(saldo)
+        return beneficio, self.calcular_ahorro(monto)
 
 
 class SpendGoalLoyaltyStrategy(LoyaltyStrategy):
@@ -121,26 +208,33 @@ class SpendGoalLoyaltyStrategy(LoyaltyStrategy):
         self,
         session: Session,
         cliente: Cliente,
+        saldo: ClienteNegocioSaldo,
         orden: Orden,
+        negocio: NegocioConfig,
         config_params: dict[str, Any],
-    ) -> tuple[str, float]:
-        meta_mxn = max(0.01, float(config_params.get("meta_mxn", 500.0)))
+    ) -> tuple[str, Decimal]:
+        meta_mxn = max(
+            Decimal("0.01"),
+            _to_decimal(config_params.get("meta_mxn"), Decimal("500.00")),
+        )
         premio_desc = str(
             config_params.get(
                 "premio_descripcion",
                 "Bono de $50 MXN de descuento en tu próxima compra",
             )
         )
+        monto = _to_decimal(orden.monto_mxn, Decimal("0.00"))
+        gasto_actual = _to_decimal(saldo.gasto_acumulado_mxn, Decimal("0.00"))
+        nuevo_gasto = (gasto_actual + monto).quantize(_CENT, rounding=ROUND_HALF_UP)
 
-        cliente.gasto_acumulado_mxn = round(cliente.gasto_acumulado_mxn + orden.monto_mxn, 2)
-
-        if cliente.gasto_acumulado_mxn >= meta_mxn:
-            excedente = round(cliente.gasto_acumulado_mxn - meta_mxn, 2)
-            cliente.gasto_acumulado_mxn = excedente
+        if nuevo_gasto >= meta_mxn:
+            excedente = (nuevo_gasto - meta_mxn).quantize(_CENT, rounding=ROUND_HALF_UP)
+            saldo.gasto_acumulado_mxn = excedente
 
             codigo_cupon = f"SPEND-{uuid.uuid4().hex[:8].upper()}"
             cupon = RecompensasCanjeadas(
                 cliente_id=cliente.id,  # type: ignore[arg-type]
+                negocio_id=negocio.id,
                 codigo_cupon=codigo_cupon,
                 descripcion=premio_desc,
                 canjeado=False,
@@ -151,14 +245,16 @@ class SpendGoalLoyaltyStrategy(LoyaltyStrategy):
                 f"Remanente acumulado: ${excedente:.2f} MXN"
             )
         else:
-            restante = round(meta_mxn - cliente.gasto_acumulado_mxn, 2)
+            saldo.gasto_acumulado_mxn = nuevo_gasto
+            restante = (meta_mxn - nuevo_gasto).quantize(_CENT, rounding=ROUND_HALF_UP)
             beneficio = (
-                f"Gasto registrado: ${cliente.gasto_acumulado_mxn:.2f}/"
+                f"Gasto registrado: ${nuevo_gasto:.2f}/"
                 f"${meta_mxn:.2f} MXN (Faltan: ${restante:.2f} MXN)"
             )
 
-        session.add(cliente)
-        return beneficio, self.calcular_ahorro(orden.monto_mxn)
+        saldo.actualizado_en = utc_now()
+        session.add(saldo)
+        return beneficio, self.calcular_ahorro(monto)
 
 
 class MembershipLoyaltyStrategy(LoyaltyStrategy):
@@ -168,41 +264,47 @@ class MembershipLoyaltyStrategy(LoyaltyStrategy):
         self,
         session: Session,
         cliente: Cliente,
+        saldo: ClienteNegocioSaldo,
         orden: Orden,
+        negocio: NegocioConfig,
         config_params: dict[str, Any],
-    ) -> tuple[str, float]:
-        umbral_plata = int(config_params.get("umbral_plata", 5))
-        umbral_oro = int(config_params.get("umbral_oro", 10))
+    ) -> tuple[str, Decimal]:
+        umbral_plata = _to_int(config_params.get("umbral_plata"), 5, min_val=1)
+        umbral_oro = _to_int(config_params.get("umbral_oro"), 10, min_val=umbral_plata + 1)
 
-        # Excluimos la orden actual por si ya fue flusheada como PAID para evitar doble conteo.
+        # Conteo eficiente en SQL sin cargar todas las órdenes en memoria (Riesgo #9).
         pagos_previos = session.exec(
-            select(Orden).where(
+            select(func.count())
+            .select_from(Orden)
+            .where(
                 Orden.cliente_id == cliente.id,
+                Orden.negocio_id == negocio.id,
                 Orden.id != orden.id,
                 Orden.estado.in_([EstadoOrden.PAID.value, EstadoOrden.REWARDED.value]),  # type: ignore[attr-defined]
             )
-        ).all()
-        contador_operaciones = len(pagos_previos) + 1
+        ).one()
+        contador_operaciones = int(pagos_previos) + 1
 
-        nivel_anterior = cliente.nivel_vip
+        nivel_anterior = saldo.nivel_vip
         if contador_operaciones >= umbral_oro:
-            cliente.nivel_vip = NivelVIP.ORO.value
+            saldo.nivel_vip = NivelVIP.ORO.value
             privilegio = "15% de descuento permanente y refill ilimitado"
         elif contador_operaciones >= umbral_plata:
-            cliente.nivel_vip = NivelVIP.PLATA.value
+            saldo.nivel_vip = NivelVIP.PLATA.value
             privilegio = "10% de descuento directo"
         else:
-            cliente.nivel_vip = NivelVIP.BRONCE.value
+            saldo.nivel_vip = NivelVIP.BRONCE.value
             privilegio = "Acumulación de beneficios estándar"
 
-        session.add(cliente)
-        if nivel_anterior != cliente.nivel_vip:
+        saldo.actualizado_en = utc_now()
+        session.add(saldo)
+        if nivel_anterior != saldo.nivel_vip:
             beneficio = (
-                f"¡Ascenso VIP a nivel {cliente.nivel_vip}! Beneficio activado: {privilegio}."
+                f"¡Ascenso VIP a nivel {saldo.nivel_vip}! Beneficio activado: {privilegio}."
             )
         else:
             beneficio = (
-                f"Nivel mantenido: {cliente.nivel_vip} ({contador_operaciones} "
+                f"Nivel mantenido: {saldo.nivel_vip} ({contador_operaciones} "
                 f"pagos CoDi registrados). Beneficio: {privilegio}."
             )
 
@@ -222,8 +324,11 @@ class LoyaltyEngine:
     @classmethod
     def _parse_params(cls, regla_json: Any) -> dict[str, Any]:
         if isinstance(regla_json, str):
-            parsed = json.loads(regla_json)
-            return parsed if isinstance(parsed, dict) else {}
+            try:
+                parsed = json.loads(regla_json)
+                return parsed if isinstance(parsed, dict) else {}
+            except json.JSONDecodeError:
+                return {}
         if isinstance(regla_json, dict):
             return regla_json
         return {}
@@ -236,18 +341,24 @@ class LoyaltyEngine:
         cliente: Cliente,
         negocio: NegocioConfig,
     ) -> tuple[LedgerPuntos, str | None, bool]:
-        """Procesa de forma idempotente la recompensa y retorna (asiento, nuevo_cupon, creado)."""
+        """Procesa de forma idempotente la recompensa (máx. 1 por orden y 1 por transacción)."""
         if not orden.pey_transaction_id:
             raise ValueError("La orden no tiene pey_transaction_id asignado para el ledger.")
 
         asiento_previo = session.exec(
             select(LedgerPuntos).where(
-                LedgerPuntos.pey_transaction_id == orden.pey_transaction_id
+                (LedgerPuntos.pey_transaction_id == orden.pey_transaction_id)
+                | (LedgerPuntos.orden_id == orden.id)
             )
         ).first()
         if asiento_previo:
             return asiento_previo, None, False
 
+        saldo = get_or_create_cliente_saldo(
+            session=session,
+            cliente=cliente,
+            negocio_id=negocio.id,  # type: ignore[arg-type]
+        )
         config_params = cls._parse_params(negocio.regla_json)
         nuevo_cupon: str | None = None
 
@@ -259,11 +370,21 @@ class LoyaltyEngine:
                 negocio.modo_lealtad,
                 cls._STRATEGIES[ModoLealtad.POINTS.value],
             )
-            beneficio, ahorro = estrategia.evaluate(session, cliente, orden, config_params)
+            beneficio, ahorro = estrategia.evaluate(
+                session, cliente, saldo, orden, negocio, config_params
+            )
             for obj in session.new:
                 if isinstance(obj, RecompensasCanjeadas):
                     nuevo_cupon = obj.codigo_cupon
                     break
+
+        # Sincronizar el perfil resumen de Cliente únicamente para el comercio por defecto.
+        if negocio.id == get_settings().default_negocio_id:
+            cliente.puntos_saldo = saldo.puntos_saldo
+            cliente.visitas_acumuladas = saldo.visitas_acumuladas
+            cliente.gasto_acumulado_mxn = saldo.gasto_acumulado_mxn
+            cliente.nivel_vip = saldo.nivel_vip
+            session.add(cliente)
 
         asiento = LedgerPuntos(
             cliente_id=cliente.id,  # type: ignore[arg-type]
@@ -283,7 +404,8 @@ class LoyaltyEngine:
             session.rollback()
             asiento_existente = session.exec(
                 select(LedgerPuntos).where(
-                    LedgerPuntos.pey_transaction_id == orden.pey_transaction_id
+                    (LedgerPuntos.pey_transaction_id == orden.pey_transaction_id)
+                    | (LedgerPuntos.orden_id == orden.id)
                 )
             ).first()
             if asiento_existente:

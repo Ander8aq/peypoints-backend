@@ -15,7 +15,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 echo Instalando dependencias fijadas...
-".venv\Scripts\python.exe" -m pip install -r requirements.txt
+".venv\Scripts\python.exe" -m pip install -r requirements-dev.txt
 if errorlevel 1 exit /b 1
 
 echo Asegurando SQLAlchemy puro Python compatible con Windows...

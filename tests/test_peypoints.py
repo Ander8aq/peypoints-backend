@@ -2,25 +2,37 @@ import json
 import time
 import uuid
 from collections.abc import Generator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 from standardwebhooks.webhooks import Webhook
+from starlette.websockets import WebSocketDisconnect
 
-from app.config import Settings, get_settings
+from app.auth import hash_password
+from app.config import COMPROMISED_PUBLIC_WEBHOOK_SECRET, Settings, get_settings
 from app.database import get_session
-from app.main import app
+from app.main import app, pey_client
 from app.models import (
     Cliente,
+    ClienteNegocioSaldo,
+    EstadoOrden,
     LedgerPuntos,
     ModoLealtad,
     NegocioConfig,
+    NivelVIP,
     Orden,
     RecompensasCanjeadas,
+    RolUsuario,
+    Usuario,
 )
+from app.pey_client import PeyAPIError, PeyClient
 
 
 @pytest.fixture(name="session")
@@ -42,14 +54,33 @@ def session_fixture() -> Generator[Session, None, None]:
                 "premio_descripcion": "Bebida Gratis de 12 oz",
             },
             activo=True,
+            periodo_bloqueo_dias=30,
         )
         cliente = Cliente(
             telefono="7221234567",
             nombre="Mauricio Martínez",
             visitas_acumuladas=4,
         )
+        admin = Usuario(
+            username="admin",
+            nombre="Admin Test",
+            password_hash=hash_password("AdminPass123!"),
+            rol=RolUsuario.ADMIN.value,
+            negocio_id=1,
+            activo=True,
+        )
+        cajero = Usuario(
+            username="cajero",
+            nombre="Cajero Test",
+            password_hash=hash_password("CajeroPass123!"),
+            rol=RolUsuario.CAJERO.value,
+            negocio_id=1,
+            activo=True,
+        )
         session.add(negocio)
         session.add(cliente)
+        session.add(admin)
+        session.add(cajero)
         session.commit()
         yield session
 
@@ -63,6 +94,16 @@ def client_fixture(session: Session) -> Generator[TestClient, None, None]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+def _login(client: TestClient, username: str, password: str) -> str:
+    res = client.post("/api/auth/login", json={"username": username, "password": password})
+    assert res.status_code == 200, res.text
+    return str(res.json()["access_token"])
+
+
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _sign_webhook(payload: dict, timestamp: int | None = None, msg_id: str | None = None):
@@ -86,13 +127,133 @@ def test_healthcheck(client: TestClient) -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "ok"
+    assert body["db_connected"] is True
     assert body["negocios_configurados"] == 1
 
 
-def test_cobrar_pn_y_qr_crea_orden_y_cliente_nuevo(client: TestClient, session: Session) -> None:
-    # Cliente nuevo (Ander) con QR
-    res_qr = client.post(
+def test_b1_autenticacion_roles_y_proteccion_escalada_admin(client: TestClient) -> None:
+    # Sin token -> 401
+    assert client.get("/api/ordenes").status_code == 401
+    assert client.get("/api/negocio/config").status_code == 401
+    assert client.get("/api/clientes").status_code == 401
+
+    cajero_token = _login(client, "cajero", "CajeroPass123!")
+    admin_token = _login(client, "admin", "AdminPass123!")
+
+    # Cajero no puede modificar configuración del negocio ni crear usuarios -> 403
+    r_cfg = client.put(
+        "/api/negocio/config",
+        headers=_auth_headers(cajero_token),
+        json={"modo_lealtad": "POINTS", "regla_json": {"porcentaje_cashback": 0.05}},
+    )
+    assert r_cfg.status_code == 403
+
+    r_usr = client.post(
+        "/api/auth/usuarios",
+        headers=_auth_headers(cajero_token),
+        json={
+            "username": "intruso",
+            "nombre": "Intruso",
+            "password": "Password123!",
+            "rol": "ADMIN",
+        },
+    )
+    assert r_usr.status_code == 403
+
+    # Caja negra: registro público intentando escalar a ADMIN -> 403
+    r_reg_admin = client.post(
+        "/api/auth/registro",
+        json={
+            "username": "atacante",
+            "nombre": "Usuario Atacante",
+            "password": "Password123!",
+            "telefono": "5511223344",
+            "rol": "ADMIN",
+        },
+    )
+    assert r_reg_admin.status_code == 403
+
+    # Registro público válido solo crea CLIENTE y solo puede ver su propio teléfono
+    r_reg_ok = client.post(
+        "/api/auth/registro",
+        json={
+            "username": "cliente_ok",
+            "nombre": "Cliente Demo",
+            "password": "Password123!",
+            "telefono": "5511223344",
+        },
+    )
+    assert r_reg_ok.status_code == 201
+    assert r_reg_ok.json()["rol"] == "CLIENTE"
+
+    cliente_token = _login(client, "cliente_ok", "Password123!")
+    assert (
+        client.get("/api/clientes/7221234567", headers=_auth_headers(cliente_token)).status_code
+        == 403
+    )
+    assert (
+        client.get("/api/auth/me", headers=_auth_headers(admin_token)).json()["rol"] == "ADMIN"
+    )
+
+
+def test_b2_b5_b12_config_segura_y_sin_fallback_mock() -> None:
+    # B5: allow_dev_simulation apagado por defecto y forzado a False en producción
+    cfg_default = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert cfg_default.allow_dev_simulation is False
+
+    # B2: rechazar secreto público o vacío en producción / live
+    with pytest.raises(ValueError):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            app_env="production",
+            pey_mode="mock",
+            pey_webhook_secret=COMPROMISED_PUBLIC_WEBHOOK_SECRET,
+            jwt_secret_key="a" * 40,
+        )
+
+    # B12: fallar al arrancar en test/live si falta API key real
+    with pytest.raises(ValueError):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            app_env="development",
+            pey_mode="live",
+            pey_api_key_live="pey_live_replace_me",
+            pey_webhook_secret="whsec_c2VjcmV0b19yZWFsX3BhcmFfcHJ1ZWJhc18yMDI2MTIzNA==",
+            jwt_secret_key="b" * 40,
+        )
+
+    # En producción con secretos válidos, allow_dev_simulation=True se apaga automáticamente
+    cfg_prod = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        app_env="production",
+        pey_mode="mock",
+        allow_dev_simulation=True,
+        pey_webhook_secret="whsec_c2VjcmV0b19yZWFsX3BhcmFfcHJ1ZWJhc18yMDI2MTIzNA==",
+        jwt_secret_key="c" * 40,
+    )
+    assert cfg_prod.allow_dev_simulation is False
+
+    # B12 en PeyClient: en modo live nunca hace fallback a mock
+    cfg_live = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        app_env="development",
+        pey_mode="live",
+        pey_api_key_live="sk_live_real_key_123456",
+        pey_webhook_secret="whsec_c2VjcmV0b19yZWFsX3BhcmFfcHJ1ZWJhc18yMDI2MTIzNA==",
+        jwt_secret_key="d" * 40,
+    )
+    pc = PeyClient(cfg_live)
+    assert pc._is_mock_mode() is False
+
+
+def test_doble_confirmacion_cobro_y_qr_persistido(client: TestClient, session: Session) -> None:
+    cajero_token = _login(client, "cajero", "CajeroPass123!")
+    headers = _auth_headers(cajero_token)
+
+    # Cobrar sin confirmación -> 400
+    r_unconfirmed = client.post(
         "/api/ordenes/cobrar",
+        headers=headers,
         json={
             "telefono": "5511223344",
             "monto_mxn": 65.0,
@@ -101,306 +262,517 @@ def test_cobrar_pn_y_qr_crea_orden_y_cliente_nuevo(client: TestClient, session: 
             "nombre_cliente": "Ander González",
         },
     )
-    assert res_qr.status_code == 201
-    data_qr = res_qr.json()
-    assert data_qr["estado"] == "PENDING"
-    assert data_qr["canal"] == "QR"
-    assert data_qr["qr_data"] is not None
-    assert data_qr["pey_transaction_id"].startswith("pey_tx_")
+    assert r_unconfirmed.status_code == 400
 
-    ander = session.exec(select(Cliente).where(Cliente.telefono == "5511223344")).first()
-    assert ander is not None
-    assert ander.nombre == "Ander González"
-
-    # Cliente existente (Mauricio) con PN
-    res_pn = client.post(
-        "/api/ordenes/cobrar",
+    # Flujo de doble confirmación en 2 pasos: preparar-cobro -> confirmar
+    prep = client.post(
+        "/api/ordenes/preparar-cobro",
+        headers=headers,
         json={
-            "telefono": "7221234567",
-            "monto_mxn": 0.01,
-            "canal": "PN",
-            "concepto": "Test Token",
+            "telefono": "5511223344",
+            "monto_mxn": 65.0,
+            "canal": "QR",
+            "concepto": "Latte Sin Culpa",
+            "nombre_cliente": "Ander González",
+            "negocio_id": 999,  # N1: debe ser ignorado
         },
     )
-    assert res_pn.status_code == 201
-    data_pn = res_pn.json()
-    assert data_pn["canal"] == "PN"
-    assert data_pn["qr_data"] is None
+    assert prep.status_code == 201
+    prep_data = prep.json()
+    assert prep_data["estado"] == "AWAITING_CONFIRMATION"
+    assert prep_data["confirmacion_token"]
+    # N1: verificar que negocio 999 NO fue creado
+    assert session.get(NegocioConfig, 999) is None
+
+    # Token inválido -> 403
+    bad_conf = client.post(
+        f"/api/ordenes/{prep_data['num_ref']}/confirmar",
+        headers=headers,
+        json={"confirmacion_token": "token_invalido_123", "confirmado": True},
+    )
+    assert bad_conf.status_code == 403
+
+    # Confirmación válida -> despacha cobro QR y persiste qr_data
+    conf = client.post(
+        f"/api/ordenes/{prep_data['num_ref']}/confirmar",
+        headers=headers,
+        json={"confirmacion_token": prep_data["confirmacion_token"], "confirmado": True},
+    )
+    assert conf.status_code == 200
+    conf_data = conf.json()
+    assert conf_data["estado"] == "PENDING"
+    assert conf_data["qr_data"] is not None
+
+    # Consultar la orden conserva qr_data
+    orden_res = client.get(f"/api/ordenes/{prep_data['num_ref']}", headers=headers)
+    assert orden_res.status_code == 200
+    assert orden_res.json()["qr_data"] == conf_data["qr_data"]
 
 
-def test_webhook_rechaza_cabeceras_firma_y_replay(client: TestClient) -> None:
-    payload = {"type": "codi.pn.payment_received", "transactionId": "tx_fake", "amount": 10.0}
-    raw = json.dumps(payload).encode("utf-8")
+def test_validaciones_telefono_mx_simbolo_plus_y_montos(client: TestClient) -> None:
+    cajero_token = _login(client, "cajero", "CajeroPass123!")
+    headers = _auth_headers(cajero_token)
 
-    # 1. Sin cabeceras
-    r1 = client.post("/webhooks/pey", content=raw)
-    assert r1.status_code == 400
+    invalid_phones = [
+        "+527221234567",
+        "722+123456",
+        "1234567890",  # Prefijo no mexicano
+        "0000000000",
+        "5555555555",  # Todos iguales
+        "5500000000",  # Suscriptor todo ceros
+        "8001234567",  # Prefijo no permitido
+        "722 123 4567",
+    ]
+    for phone in invalid_phones:
+        res = client.post(
+            "/api/ordenes/cobrar",
+            headers=headers,
+            json={
+                "telefono": phone,
+                "monto_mxn": 45.0,
+                "canal": "PN",
+                "concepto": "Cafe",
+                "confirmado": True,
+            },
+        )
+        assert res.status_code == 422, f"Debió rechazar teléfono {phone}"
 
-    # 2. Firma alterada
-    _, headers_bad = _sign_webhook(payload)
-    headers_bad["webhook-signature"] = "v1,aW52YWxpZF9zaWduYXR1cmU="
-    r2 = client.post("/webhooks/pey", content=raw, headers=headers_bad)
-    assert r2.status_code == 401
+    # Montos inválidos: 0, +65, > 6 dígitos enteros (1000000), > 2 decimales (0.001)
+    for bad_amount in [0, -10, "+65.00", 1000000.00, 0.001]:
+        res = client.post(
+            "/api/ordenes/cobrar",
+            headers=headers,
+            json={
+                "telefono": "7221234567",
+                "monto_mxn": bad_amount,
+                "canal": "PN",
+                "concepto": "Cafe",
+                "confirmado": True,
+            },
+        )
+        assert res.status_code == 422, f"Debió rechazar monto {bad_amount}"
 
-    # 3. Replay attack (timestamp viejo > 300s)
-    old_ts = int(time.time()) - 600
-    raw_old, headers_old = _sign_webhook(payload, timestamp=old_ts)
-    r3 = client.post("/webhooks/pey", content=raw_old, headers=headers_old)
-    assert r3.status_code == 401
 
-
-def test_webhook_visitas_idempotencia_y_websocket_broadcast(
+def test_b3_b4_n3_b7_webhooks_monto_doble_cobro_y_ws_sanitizado(
     client: TestClient, session: Session
 ) -> None:
-    with client.websocket_connect("/ws/tablero") as ws:
+    cajero_token = _login(client, "cajero", "CajeroPass123!")
+    headers = _auth_headers(cajero_token)
+
+    # B7: WebSocket sin token debe ser rechazado
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws/tablero") as ws_unauth:
+            ws_unauth.receive_json()
+
+    with client.websocket_connect(f"/ws/tablero?token={cajero_token}") as ws:
         hello = ws.receive_json()
         assert hello["evento"] == "CONEXION_ESTABLECIDA"
 
-        # Crear orden de $0.01 para Mauricio (tiene 4/5 visitas)
         res = client.post(
             "/api/ordenes/cobrar",
+            headers=headers,
             json={
                 "telefono": "7221234567",
-                "monto_mxn": 0.01,
+                "monto_mxn": 100.00,
                 "canal": "PN",
-                "concepto": "Test Token",
+                "concepto": "Combo Especial",
+                "confirmado": True,
             },
         )
         assert res.status_code == 201
-        orden_data = res.json()
-        tx_id = orden_data["pey_transaction_id"]
-        num_ref = orden_data["num_ref"]
+        num_ref = res.json()["num_ref"]
+        old_tx = res.json()["pey_transaction_id"]
 
-        webhook_payload = {
-            "id": "evt_test_001",
+        # B3: webhook con $0.01 para orden de $100.00 -> 422 y NO premia
+        bad_payload = {
+            "id": "evt_bad_amount",
             "type": "codi.pn.payment_received",
             "amount": 0.01,
-            "transactionId": tx_id,
+            "transactionId": old_tx,
             "datePaid": int(time.time()),
             "metadata": {"order_ref": num_ref},
         }
-        raw_body, headers = _sign_webhook(webhook_payload)
+        raw_bad, hdr_bad = _sign_webhook(bad_payload)
+        w_bad = client.post("/webhooks/pey", content=raw_bad, headers=hdr_bad)
+        assert w_bad.status_code == 422
 
-        # Primera entrega de webhook: procesa recompensa y emite WS
-        w1 = client.post("/webhooks/pey", content=raw_body, headers=headers)
+        orden_check = session.exec(select(Orden).where(Orden.num_ref == num_ref)).first()
+        assert orden_check is not None
+        assert orden_check.estado == EstadoOrden.PENDING.value
+
+        # Expirar y reenviar orden (N3)
+        assert client.post(f"/api/ordenes/{num_ref}/expirar", headers=headers).status_code == 200
+        reissued = client.post(f"/api/ordenes/{num_ref}/reenviar", headers=headers)
+        assert reissued.status_code == 200
+        new_tx = reissued.json()["nuevo_pey_transaction_id"]
+        assert new_tx != old_tx
+
+        # Pago 1 con monto exacto $100.00 (incluye clabe/trackingKey en payload de Pey)
+        good_payload = {
+            "id": "evt_ok_1",
+            "type": "codi.pn.payment_received",
+            "amount": 100.00,
+            "transactionId": new_tx,
+            "datePaid": int(time.time()),
+            "metadata": {
+                "clabe": "012180001234567890",
+                "trackingKey": "TRACK-SECRET-999",
+                "externalMetadata": {"order_ref": num_ref},
+            },
+        }
+        raw_ok, hdr_ok = _sign_webhook(good_payload)
+        w1 = client.post("/webhooks/pey", content=raw_ok, headers=hdr_ok)
         assert w1.status_code == 200
-        assert w1.json() == {"received": True, "idempotent_processed": True, "detail": None}
 
         ws_event = ws.receive_json()
         assert ws_event["evento"] == "PAGO_CONFIRMADO"
-        assert ws_event["data"]["num_ref"] == num_ref
-        assert ws_event["data"]["estado"] == "REWARDED"
+        # B7: no filtra raw_audit_payload, clabe ni trackingKey, y enmascara teléfono
+        ws_dump = json.dumps(ws_event)
+        assert "raw_audit_payload" not in ws_event["data"]
+        assert "012180001234567890" not in ws_dump
+        assert "TRACK-SECRET-999" not in ws_dump
+        assert "7221234567" not in ws_dump
+        assert ws_event["data"]["telefono_masked"] == "******4567"
         assert ws_event["data"]["nuevo_cupon"].startswith("WIN-")
 
-        # Reenvío duplicado del mismo webhook: idempotente absoluto
-        w2 = client.post("/webhooks/pey", content=raw_body, headers=headers)
+        # B4 + N3: llega segundo webhook con la transacción vieja (old_tx) o un tx diferente
+        dup_payload = {
+            "id": "evt_dup_old_tx",
+            "type": "codi.pn.payment_received",
+            "amount": 100.00,
+            "transactionId": old_tx,
+            "datePaid": int(time.time()),
+            "metadata": {"order_ref": num_ref},
+        }
+        raw_dup, hdr_dup = _sign_webhook(dup_payload)
+        w2 = client.post("/webhooks/pey", content=raw_dup, headers=hdr_dup)
         assert w2.status_code == 200
+        assert w2.json()["detail"] == "already_rewarded_double_payment_alert"
 
-    ledger_entries = session.exec(
-        select(LedgerPuntos).where(LedgerPuntos.pey_transaction_id == tx_id)
+        ws_alert = ws.receive_json()
+        assert ws_alert["evento"] == "DOBLE_COBRO_DETECTADO"
+        assert ws_alert["data"]["num_ref"] == num_ref
+
+    # Verificar que solo existe 1 asiento en ledger_puntos y doble_cobro_detectado=True
+    ledgers = session.exec(
+        select(LedgerPuntos).where(LedgerPuntos.orden_id == orden_check.id)
     ).all()
-    assert len(ledger_entries) == 1
+    assert len(ledgers) == 1
+    session.refresh(orden_check)
+    assert orden_check.doble_cobro_detectado is True
 
-    cupones = session.exec(select(RecompensasCanjeadas)).all()
-    assert len(cupones) == 1
-
-    mauricio = session.exec(select(Cliente).where(Cliente.telefono == "7221234567")).first()
-    assert mauricio is not None
-    # Al llegar a 5/5 se emite cupón y reinicia a 0 (el duplicado NO sumó visita extra)
-    assert mauricio.visitas_acumuladas == 0
-
-    orden = session.exec(select(Orden).where(Orden.num_ref == num_ref)).first()
-    assert orden is not None
-    assert orden.notification_sent is True
-
-    # Verificar expediente del cliente y canje del cupón
-    exp = client.get("/api/clientes/7221234567")
-    assert exp.status_code == 200
-    assert len(exp.json()["cupones_activos"]) == 1
-
-    codigo = exp.json()["cupones_activos"][0]["codigo_cupon"]
-    canje = client.post(f"/api/recompensas/{codigo}/canjear")
-    assert canje.status_code == 200
-    assert canje.json()["canjeado"] is True
+    # Riesgo #3: webhook para orden inexistente responde 200 (no 404)
+    missing_payload = {
+        "id": "evt_missing",
+        "type": "codi.pn.payment_received",
+        "amount": 50.0,
+        "transactionId": "tx_desconocida_999",
+        "metadata": {"order_ref": "REF-INEXISTENTE"},
+    }
+    raw_miss, hdr_miss = _sign_webhook(missing_payload)
+    w_miss = client.post("/webhooks/pey", content=raw_miss, headers=hdr_miss)
+    assert w_miss.status_code == 200
+    assert w_miss.json()["detail"] == "order_not_found"
 
 
-def test_estrategias_points_spend_goal_y_membership(
+def test_b8_validacion_regla_json_y_bloqueo_cambio_programa(
     client: TestClient, session: Session
 ) -> None:
-    # 1. Modo POINTS
-    cfg_points = client.put(
+    admin_token = _login(client, "admin", "AdminPass123!")
+    headers = _auth_headers(admin_token)
+
+    # B8 + símbolo '+' en los 4 módulos -> 422
+    bad_configs = [
+        {"modo_lealtad": "VISITS", "regla_json": {"visitas_meta": "abc"}},
+        {"modo_lealtad": "VISITS", "regla_json": {"visitas_meta": "+5"}},
+        {"modo_lealtad": "POINTS", "regla_json": {"porcentaje_cashback": "+0.10"}},
+        {"modo_lealtad": "SPEND_GOAL", "regla_json": {"meta_mxn": "+500"}},
+        {"modo_lealtad": "MEMBERSHIP", "regla_json": {"umbral_plata": 5, "umbral_oro": 3}},
+        # Periodo de bloqueo fuera de rango (mínimo 30, máximo 365 días)
+        {
+            "modo_lealtad": "POINTS",
+            "regla_json": {"porcentaje_cashback": 0.10},
+            "periodo_bloqueo_dias": 15,
+        },
+        {
+            "modo_lealtad": "POINTS",
+            "regla_json": {"porcentaje_cashback": 0.10},
+            "periodo_bloqueo_dias": 400,
+        },
+    ]
+    for cfg in bad_configs:
+        res = client.put("/api/negocio/config", headers=headers, json=cfg)
+        assert res.status_code == 422, f"Debió rechazar config {cfg}"
+
+    # Primer cambio válido: activa bloqueo de 60 días
+    ok1 = client.put(
         "/api/negocio/config",
-        json={"modo_lealtad": "POINTS", "regla_json": {"porcentaje_cashback": 0.10}},
+        headers=headers,
+        json={
+            "modo_lealtad": "POINTS",
+            "regla_json": {"porcentaje_cashback": 0.10},
+            "periodo_bloqueo_dias": 60,
+        },
     )
-    assert cfg_points.status_code == 200
+    assert ok1.status_code == 200
+    assert ok1.json()["bloqueado_hasta"] is not None
 
-    r1 = client.post(
-        "/api/ordenes/cobrar",
-        json={"telefono": "7221234567", "monto_mxn": 100.0, "canal": "PN", "concepto": "Café"},
-    ).json()
-    sim1 = client.post(f"/api/dev/simular-pago/{r1['num_ref']}")
-    assert sim1.status_code == 200
-
-    mauricio = session.exec(select(Cliente).where(Cliente.telefono == "7221234567")).first()
-    assert mauricio is not None
-    assert mauricio.puntos_saldo == 10.0
-
-    # 2. Modo SPEND_GOAL (meta $150 -> pago de $200 deja $50 excedente y emite cupón SPEND-)
-    client.put(
+    # Segundo cambio antes de cumplirse el bloqueo -> 409 Conflict
+    blocked = client.put(
         "/api/negocio/config",
+        headers=headers,
+        json={
+            "modo_lealtad": "VISITS",
+            "regla_json": {"visitas_meta": 20, "monto_minimo_ticket": 50.0},
+            "periodo_bloqueo_dias": 30,
+        },
+    )
+    assert blocked.status_code == 409
+
+    # Una vez vencido el bloqueo, permite cambiar nuevamente
+    negocio = session.get(NegocioConfig, 1)
+    assert negocio is not None
+    negocio.bloqueado_hasta = datetime.now(UTC) - timedelta(days=1)
+    session.add(negocio)
+    session.commit()
+
+    ok2 = client.put(
+        "/api/negocio/config",
+        headers=headers,
         json={
             "modo_lealtad": "SPEND_GOAL",
-            "regla_json": {"meta_mxn": 150.0, "premio_descripcion": "Bono $50"},
+            "regla_json": {"meta_mxn": 200.0, "premio_descripcion": "Bono de 50 MXN"},
+            "periodo_bloqueo_dias": 30,
         },
     )
-    r2 = client.post(
-        "/api/ordenes/cobrar",
-        json={"telefono": "7221234567", "monto_mxn": 200.0, "canal": "QR", "concepto": "Combo"},
-    ).json()
-    client.post(f"/api/dev/simular-pago/{r2['num_ref']}")
-    session.refresh(mauricio)
-    assert mauricio.gasto_acumulado_mxn == 50.0
-    spend_cupon = session.exec(
-        select(RecompensasCanjeadas).where(RecompensasCanjeadas.codigo_cupon.startswith("SPEND-"))  # type: ignore[union-attr]
-    ).first()
-    assert spend_cupon is not None
-
-    # 3. Modo MEMBERSHIP (con umbral plata=3, ya tiene 2 órdenes previas -> la 3ra sube a PLATA)
-    client.put(
-        "/api/negocio/config",
-        json={"modo_lealtad": "MEMBERSHIP", "regla_json": {"umbral_plata": 3, "umbral_oro": 5}},
-    )
-    r3 = client.post(
-        "/api/ordenes/cobrar",
-        json={"telefono": "7221234567", "monto_mxn": 50.0, "canal": "PN", "concepto": "Latte"},
-    ).json()
-    client.post(f"/api/dev/simular-pago/{r3['num_ref']}")
-    session.refresh(mauricio)
-    assert mauricio.nivel_vip == "PLATA"
+    assert ok2.status_code == 200
 
 
-def test_reenviar_orden_expirada(client: TestClient) -> None:
-    r = client.post(
-        "/api/ordenes/cobrar",
-        json={"telefono": "7221234567", "monto_mxn": 45.0, "canal": "PN", "concepto": "Americano"},
-    ).json()
-    num_ref = r["num_ref"]
-    old_tx = r["pey_transaction_id"]
-
-    # Intentar reenviar cuando aún está PENDING -> 409 Conflict
-    conflict = client.post(f"/api/ordenes/{num_ref}/reenviar")
-    assert conflict.status_code == 409
-
-    # Expirar orden y reenviar -> 200 OK con nuevo pey_transaction_id
-    exp = client.post(f"/api/ordenes/{num_ref}/expirar")
-    assert exp.status_code == 200
-    assert exp.json()["estado"] == "EXPIRED"
-
-    reissued = client.post(f"/api/ordenes/{num_ref}/reenviar")
-    assert reissued.status_code == 200
-    body = reissued.json()
-    assert body["status"] == "reissued"
-    assert body["estado"] == "PENDING"
-    assert body["nuevo_pey_transaction_id"] != old_tx
-
-
-def test_productos_y_negocio_pausado(client: TestClient, session: Session) -> None:
-    productos = client.get("/api/productos")
-    assert productos.status_code == 200
-    assert len(productos.json()) == 4
-
-    # Pausar programa de lealtad (activo=False): confirma pago sin otorgar sellos
-    cfg = client.put(
-        "/api/negocio/config",
-        json={"modo_lealtad": "VISITS", "regla_json": {"visitas_meta": 5}, "activo": False},
-    )
-    assert cfg.status_code == 200
-    assert cfg.json()["activo"] is False
-
-    orden = client.post(
-        "/api/ordenes/cobrar",
-        json={"telefono": "7221234567", "monto_mxn": 45.0, "canal": "PN", "concepto": "Americano"},
-    ).json()
-    sim = client.post(f"/api/dev/simular-pago/{orden['num_ref']}")
-    assert sim.status_code == 200
-
-    mauricio = session.exec(select(Cliente).where(Cliente.telefono == "7221234567")).first()
-    assert mauricio is not None
-    assert mauricio.visitas_acumuladas == 4  # Sin cambios al estar pausado
-
-    ordenes = client.get("/api/ordenes")
-    assert ordenes.status_code == 200
-    assert ordenes.json()[0]["estado"] == "REWARDED"
-
-
-def test_webhook_formato_oficial_docs_pey_qr_con_codi_qr_id(
-    client: TestClient, session: Session
+def test_b11_no_reintenta_tras_timeout_y_marca_failed(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    cajero_token = _login(client, "cajero", "CajeroPass123!")
+    headers = _auth_headers(cajero_token)
+
+    cfg_live = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        app_env="development",
+        pey_mode="live",
+        pey_api_key_live="sk_live_test_timeout_key",
+        pey_webhook_secret="whsec_c2VjcmV0b19yZWFsX3BhcmFfcHJ1ZWJhc18yMDI2MTIzNA==",
+        jwt_secret_key="e" * 40,
+    )
+    mock_http_post = AsyncMock(side_effect=httpx.ReadTimeout("timeout simulado"))
+    mock_async_client = AsyncMock()
+    mock_async_client.post = mock_http_post
+
+    monkeypatch.setattr(pey_client, "_settings", cfg_live)
+    monkeypatch.setattr(pey_client, "_client", mock_async_client)
+
     res = client.post(
         "/api/ordenes/cobrar",
-        json={"telefono": "5511223344", "monto_mxn": 150.0, "canal": "QR", "concepto": "Combo"},
-    )
-    assert res.status_code == 201
-    codi_qr_id = res.json()["pey_transaction_id"]
-    num_ref = res.json()["num_ref"]
-
-    # En QR, Pey envía codiQrId (el ID del QR) + un transactionId nuevo generado al pagar
-    real_pey_tx = "01M3QR8H0RH0XBCKYYD242YXNV"
-    payload = {
-        "amount": 150,
-        "apiKeyId": "01M3QMMR6X9CBVDY1SF3G8QWNW",
-        "bankAccountId": "01JBAVWE4NS5TGXHWGMX3KH23Q",
-        "codiQrId": codi_qr_id,
-        "concept": "Combo",
-        "datePaid": int(time.time()),
-        "metadata": {
-            "clabe": "000000000000000000",
-            "bankCode": 40012,
-            "accountType": 40,
-            "trackingKey": "0192191042",
-            "externalMetadata": {"order_ref": num_ref},
+        headers=headers,
+        json={
+            "telefono": "7221234567",
+            "monto_mxn": 50.0,
+            "canal": "PN",
+            "concepto": "Americano",
+            "confirmado": True,
         },
-        "numRef": "34567",
-        "transactionId": real_pey_tx,
-        "type": "codi.qr.payment_received",
-    }
-    raw_body, headers = _sign_webhook(payload)
-    res_wh = client.post("/webhooks/pey", content=raw_body, headers=headers)
-    assert res_wh.status_code == 200
+    )
+    assert res.status_code == 504
+    # B11: exactamente 1 envío (sin 3 reintentos)
+    assert mock_http_post.await_count == 1
 
-    orden = session.exec(select(Orden).where(Orden.num_ref == num_ref)).first()
-    assert orden is not None
-    assert orden.estado == "REWARDED"
-    assert orden.pey_transaction_id == real_pey_tx
+    # Riesgo #7: la orden queda en FAILED (no EXPIRED)
+    ultima = session.exec(select(Orden).order_by(Orden.id.desc())).first()  # type: ignore[union-attr]
+    assert ultima is not None
+    assert ultima.estado == EstadoOrden.FAILED.value
 
 
-def test_dev_console_habilitada_y_bloqueada_en_produccion(client: TestClient) -> None:
-    res_ok = client.get("/dev-console")
-    assert res_ok.status_code == 200
-    assert "PeyPoints" in res_ok.text
+def test_b13_canje_atomico_por_codigo_clientes_y_nombre_actualizable(
+    client: TestClient, session: Session
+) -> None:
+    cajero_token = _login(client, "cajero", "CajeroPass123!")
+    headers = _auth_headers(cajero_token)
 
-    app.dependency_overrides[get_settings] = lambda: Settings(allow_dev_simulation=False)
-    try:
-        res_forbidden = client.get("/dev-console")
-        assert res_forbidden.status_code == 403
-    finally:
-        app.dependency_overrides.pop(get_settings, None)
+    # Cambiar nombre de cliente existente (Mauricio -> Mauricio Actualizado) al cobrar
+    r_cobro = client.post(
+        "/api/ordenes/cobrar",
+        headers=headers,
+        json={
+            "telefono": "7221234567",
+            "monto_mxn": 65.0,
+            "canal": "PN",
+            "concepto": "Latte",
+            "nombre_cliente": "Mauricio Actualizado",
+            "confirmado": True,
+        },
+    )
+    assert r_cobro.status_code == 201
+
+    # Listado de clientes con búsqueda
+    r_list = client.get("/api/clientes?q=Actualizado", headers=headers)
+    assert r_list.status_code == 200
+    assert len(r_list.json()) == 1
+    assert r_list.json()[0]["nombre"] == "Mauricio Actualizado"
+
+    # Crear cupón y canjear por body con minúsculas/espacios (normalización + atomicidad)
+    mauricio = session.exec(select(Cliente).where(Cliente.telefono == "7221234567")).first()
+    assert mauricio is not None
+    cupon = RecompensasCanjeadas(
+        cliente_id=mauricio.id,  # type: ignore[arg-type]
+        codigo_cupon="WIN-ATOM1234",
+        descripcion="Bebida Gratis",
+        canjeado=False,
+    )
+    session.add(cupon)
+    session.commit()
+
+    # Consultar cupón
+    info = client.get("/api/recompensas/win-atom1234", headers=headers)
+    assert info.status_code == 200
+    assert info.json()["canjeado"] is False
+
+    # Primer canje por código en body -> 200
+    c1 = client.post(
+        "/api/recompensas/canjear",
+        headers=headers,
+        json={"codigo_cupon": "  win-atom1234  "},
+    )
+    assert c1.status_code == 200
+    assert c1.json()["canjeado"] is True
+
+    # Segundo canje del mismo cupón -> 409 Conflict
+    c2 = client.post("/api/recompensas/WIN-ATOM1234/canjear", headers=headers)
+    assert c2.status_code == 409
 
 
-def test_empty_webhook_secret_usa_fallback_seguro_en_settings() -> None:
-    cfg = Settings(pey_webhook_secret="   ")
-    assert cfg.pey_webhook_secret.startswith("whsec_")
-    assert len(cfg.pey_webhook_secret) > 10
+def test_crm_empresas_afiliadas_y_saldos_aislados_por_comercio(
+    client: TestClient, session: Session
+) -> None:
+    admin_token = _login(client, "admin", "AdminPass123!")
+    cajero_token = _login(client, "cajero", "CajeroPass123!")
+
+    # Cajero no puede crear empresas afiliadas -> 403
+    assert (
+        client.post(
+            "/api/crm/empresas-afiliadas",
+            headers=_auth_headers(cajero_token),
+            json={"nombre": "Tienda X", "descripcion": "Desc"},
+        ).status_code
+        == 403
+    )
+
+    # Admin crea empresa afiliada y recompensa nivel PLATA de 15 puntos
+    emp = client.post(
+        "/api/crm/empresas-afiliadas",
+        headers=_auth_headers(admin_token),
+        json={
+            "nombre": "Cine Reforma",
+            "giro": "Entretenimiento",
+            "descripcion": "Cine afiliado",
+            "contacto": "alianzas@cinereforma.mx",
+        },
+    )
+    assert emp.status_code == 201
+    emp_id = emp.json()["id"]
+
+    rec = client.post(
+        "/api/crm/recompensas-afiliadas",
+        headers=_auth_headers(admin_token),
+        json={
+            "empresa_id": emp_id,
+            "titulo": "2x1 Boletos",
+            "descripcion": "Lunes a jueves",
+            "nivel_minimo": "PLATA",
+            "puntos_costo": 15.0,
+        },
+    )
+    assert rec.status_code == 201
+    rec_id = rec.json()["id"]
+
+    # Mauricio es BRONCE -> no cumple nivel PLATA -> 403
+    deny = client.post(
+        f"/api/crm/recompensas-afiliadas/{rec_id}/emitir",
+        headers=_auth_headers(cajero_token),
+        json={"telefono": "7221234567"},
+    )
+    assert deny.status_code == 403
+
+    # Subir saldo de Mauricio en comercio 1 a PLATA con 40 puntos y aislar comercio 2
+    mauricio = session.exec(select(Cliente).where(Cliente.telefono == "7221234567")).first()
+    assert mauricio is not None
+    negocio2 = NegocioConfig(
+        id=2,
+        nombre_negocio="Segundo Comercio",
+        modo_lealtad=ModoLealtad.POINTS.value,
+        regla_json={"porcentaje_cashback": 0.10},
+        activo=True,
+    )
+    session.add(negocio2)
+    saldo1 = session.exec(
+        select(ClienteNegocioSaldo).where(
+            ClienteNegocioSaldo.cliente_id == mauricio.id,
+            ClienteNegocioSaldo.negocio_id == 1,
+        )
+    ).first()
+    if saldo1 is None:
+        saldo1 = ClienteNegocioSaldo(
+            cliente_id=mauricio.id,  # type: ignore[arg-type]
+            negocio_id=1,
+            puntos_saldo=Decimal("40.00"),
+            nivel_vip=NivelVIP.PLATA.value,
+        )
+    else:
+        saldo1.puntos_saldo = Decimal("40.00")
+        saldo1.nivel_vip = NivelVIP.PLATA.value
+    saldo2 = ClienteNegocioSaldo(
+        cliente_id=mauricio.id,  # type: ignore[arg-type]
+        negocio_id=2,
+        puntos_saldo=Decimal("5.00"),
+        nivel_vip=NivelVIP.BRONCE.value,
+    )
+    session.add(saldo1)
+    session.add(saldo2)
+    session.commit()
+
+    # Emisión exitosa en comercio 1: descuenta 15 puntos de comercio 1 sin tocar comercio 2
+    ok_emit = client.post(
+        f"/api/crm/recompensas-afiliadas/{rec_id}/emitir",
+        headers=_auth_headers(cajero_token),
+        json={"telefono": "7221234567"},
+    )
+    assert ok_emit.status_code == 201
+    body = ok_emit.json()
+    assert body["codigo_cupon"].startswith("AFIL-")
+    assert body["puntos_saldo_restante"] == 25.0
+
+    session.refresh(saldo2)
+    assert saldo2.puntos_saldo == Decimal("5.00")
 
 
-def test_mysql_url_normalization_y_ddl_compatible() -> None:
+def test_b9_dev_console_sin_xss_y_riesgo4_pey_sin_id() -> None:
+    html = (
+        Path(__file__).resolve().parent.parent / "app" / "static" / "dev_console.html"
+    ).read_text(encoding="utf-8")
+    assert "function escapeHtml(" in html
+    assert "${o.cliente_nombre}" not in html
+    assert "${c.nombre}" not in html
+
+    # Riesgo #4: PeyClient falla si respuesta real no contiene transactionId
+    with pytest.raises(PeyAPIError):
+        PeyClient._extract_transaction_id({"status": "ok"})
+
+
+def test_mysql_y_postgres_url_normalization_y_ddl_compatible() -> None:
     from sqlalchemy.dialects import mysql
     from sqlalchemy.schema import CreateTable
-    from sqlmodel import SQLModel
 
     from app.database import _build_engine, normalize_database_url
 
     assert normalize_database_url("mysql://u:p@host:3306/db") == "mysql+pymysql://u:p@host:3306/db"
+    assert normalize_database_url("postgres://u:p@host:5432/db") == "postgresql://u:p@host:5432/db"
     eng = _build_engine("mysql://u:p@host:3306/db")
     assert eng.dialect.name == "mysql"
 

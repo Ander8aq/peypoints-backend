@@ -1,8 +1,8 @@
-import asyncio
 import logging
 import uuid
 import zlib
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -33,7 +33,7 @@ class PeyChargeResult:
 
 
 class PeyClient:
-    """Cliente HTTP asíncrono con pool de conexiones y timeouts resilientes para Pey."""
+    """Cliente HTTP asíncrono sin reintentos riesgosos ni fallback silencioso a mock."""
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -56,10 +56,8 @@ class PeyClient:
             self._client = None
 
     def _is_mock_mode(self) -> bool:
-        if self._settings.pey_mode == "mock":
-            return True
-        api_key = self._settings.active_pey_api_key
-        return not api_key or api_key.endswith("replace_me")
+        """Retorna True únicamente cuando PEY_MODE es 'mock' (B12: sin fallback silencioso)."""
+        return self._settings.pey_mode == "mock"
 
     @staticmethod
     def _numeric_codi_ref(order_ref: str) -> str:
@@ -67,55 +65,72 @@ class PeyClient:
         checksum = zlib.crc32(order_ref.encode("utf-8")) % 10_000_000
         return f"{checksum:07d}"
 
-    async def _post_with_retry(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _post_charge(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        *,
+        order_ref: str,
+    ) -> dict[str, Any]:
+        """Envía un único POST no-idempotente a Pey (B11: sin reintentos tras timeout)."""
+        api_key = self._settings.active_pey_api_key.strip()
+        if not api_key or "replace_me" in api_key.lower() or "example" in api_key.lower():
+            raise PeyAPIError(
+                message=(
+                    f"API Key de Pey inválida o no configurada para PEY_MODE="
+                    f"{self._settings.pey_mode}."
+                ),
+                status_code=500,
+            )
+
         if self._client is None:
             await self.startup()
         assert self._client is not None
 
-        api_key = self._settings.active_pey_api_key
-        headers = {"Authorization": f"Bearer {api_key}"}
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Idempotency-Key": order_ref,
+        }
 
-        last_exc: Exception | None = None
-        for attempt in range(1, 4):
+        try:
+            response = await self._client.post(path, json=payload, headers=headers)
+        except httpx.TimeoutException as exc:
+            logger.error("Timeout hacia Pey en %s (sin reintento automático): %s", path, exc)
+            raise PeyAPIError(
+                message=f"Timeout al conectar con Pey en {path}: {exc}",
+                status_code=504,
+            ) from exc
+        except httpx.TransportError as exc:
+            logger.error("Error de transporte hacia Pey en %s: %s", path, exc)
+            raise PeyAPIError(
+                message=f"No se pudo conectar con Pey en {path}: {exc}",
+                status_code=502,
+            ) from exc
+
+        if response.status_code >= 400:
             try:
-                response = await self._client.post(path, json=payload, headers=headers)
-                if response.status_code >= 500 and attempt < 3:
-                    logger.warning(
-                        "Pey respondió %s en %s (intento %s/3)",
-                        response.status_code,
-                        path,
-                        attempt,
-                    )
-                    await asyncio.sleep(0.35 * attempt)
-                    continue
+                err_body: Any = response.json()
+            except ValueError:
+                err_body = response.text
+            raise PeyAPIError(
+                message=f"Pey rechazó la solicitud en {path} ({response.status_code}).",
+                status_code=502,
+                detail=err_body,
+            )
 
-                if response.status_code >= 400:
-                    try:
-                        err_body = response.json()
-                    except ValueError:
-                        err_body = response.text
-                    raise PeyAPIError(
-                        message=f"Pey rechazó la solicitud en {path} ({response.status_code}).",
-                        status_code=502,
-                        detail=err_body,
-                    )
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise PeyAPIError(
+                message=f"Respuesta no JSON recibida de Pey en {path}.",
+                status_code=502,
+            ) from exc
 
-                data = response.json()
-                return data if isinstance(data, dict) else {"data": data}
-
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
-                last_exc = exc
-                logger.warning("Error de red hacia Pey (%s) intento %s/3: %s", path, attempt, exc)
-                if attempt < 3:
-                    await asyncio.sleep(0.35 * attempt)
-
-        raise PeyAPIError(
-            message=f"No se pudo conectar con Pey en {path}: {last_exc}",
-            status_code=504,
-        )
+        return data if isinstance(data, dict) else {"data": data}
 
     @staticmethod
     def _extract_transaction_id(data: dict[str, Any]) -> str:
+        """Extrae el ID de transacción real de Pey; falla si no existe (Riesgo #4)."""
         raw_nested = data.get("data")
         nested: dict[str, Any] = raw_nested if isinstance(raw_nested, dict) else {}
         tx_id = (
@@ -128,10 +143,15 @@ class PeyClient:
             or data.get("id")
             or nested.get("transactionId")
             or nested.get("codiQrId")
+            or nested.get("codiPnId")
             or nested.get("id")
         )
         if not tx_id:
-            return f"pey_tx_{uuid.uuid4().hex[:12]}"
+            raise PeyAPIError(
+                message="Pey no devolvió un identificador de transacción válido.",
+                status_code=502,
+                detail=data,
+            )
         return str(tx_id)
 
     @staticmethod
@@ -140,14 +160,20 @@ class PeyClient:
         nested: dict[str, Any] = raw_nested if isinstance(raw_nested, dict) else {}
         qr = (
             data.get("qrCode")
+            or data.get("qr_code")
+            or data.get("qrData")
             or data.get("qr_data")
             or data.get("qr")
             or data.get("cadenaQr")
+            or data.get("cadenaInformacion")
             or data.get("qrString")
             or data.get("qrImage")
             or data.get("image")
             or nested.get("qrCode")
+            or nested.get("qr_code")
+            or nested.get("qrData")
             or nested.get("qr_data")
+            or nested.get("cadenaQr")
             or nested.get("qrImage")
         )
         return str(qr) if qr else None
@@ -156,18 +182,19 @@ class PeyClient:
         self,
         *,
         phone_number: str,
-        amount_mxn: float,
+        amount_mxn: Decimal | float,
         concept: str,
         order_ref: str,
         expiration_seconds: int | None = None,
     ) -> PeyChargeResult:
         """Emite una solicitud de cobro Push CoDi (/codi/pn)."""
+        amount_float = float(round(Decimal(str(amount_mxn)), 2))
         if self._is_mock_mode():
             tx_id = f"pey_tx_{uuid.uuid4().hex[:12]}"
             logger.info(
                 "[PEY MOCK] /codi/pn phone=%s amount=%s tx=%s",
                 phone_number,
-                amount_mxn,
+                amount_float,
                 tx_id,
             )
             return PeyChargeResult(
@@ -178,7 +205,7 @@ class PeyClient:
                     "channel": "PN",
                     "transactionId": tx_id,
                     "phoneNumber": phone_number,
-                    "amount": amount_mxn,
+                    "amount": amount_float,
                     "concept": concept,
                     "orderRef": order_ref,
                 },
@@ -186,7 +213,7 @@ class PeyClient:
             )
 
         payload: dict[str, Any] = {
-            "amount": round(amount_mxn, 2),
+            "amount": amount_float,
             "phoneNumber": phone_number,
             "concept": concept[:40],
             "expiration": expiration_seconds or self._settings.pey_default_expiration_seconds,
@@ -196,7 +223,7 @@ class PeyClient:
         if self._settings.pey_bank_account_id:
             payload["bankAccountId"] = self._settings.pey_bank_account_id
 
-        data = await self._post_with_retry("/codi/pn", payload)
+        data = await self._post_charge("/codi/pn", payload, order_ref=order_ref)
         return PeyChargeResult(
             pey_transaction_id=self._extract_transaction_id(data),
             qr_data=None,
@@ -207,20 +234,21 @@ class PeyClient:
     async def create_qr_charge(
         self,
         *,
-        amount_mxn: float,
+        amount_mxn: Decimal | float,
         concept: str,
         order_ref: str,
         expiration_seconds: int | None = None,
     ) -> PeyChargeResult:
         """Genera un código QR dinámico CoDi (/codi/qr)."""
+        amount_float = float(round(Decimal(str(amount_mxn)), 2))
         if self._is_mock_mode():
             tx_id = f"pey_tx_{uuid.uuid4().hex[:12]}"
             codi_ref = self._numeric_codi_ref(order_ref)
             mock_qr = (
-                f"CODI://PEYPOINTS?tx={tx_id}&ref={codi_ref}&amount={amount_mxn:.2f}"
+                f"CODI://PEYPOINTS?tx={tx_id}&ref={codi_ref}&amount={amount_float:.2f}"
                 f"&concept={concept[:20]}"
             )
-            logger.info("[PEY MOCK] /codi/qr amount=%s tx=%s", amount_mxn, tx_id)
+            logger.info("[PEY MOCK] /codi/qr amount=%s tx=%s", amount_float, tx_id)
             return PeyChargeResult(
                 pey_transaction_id=tx_id,
                 qr_data=mock_qr,
@@ -229,7 +257,7 @@ class PeyClient:
                     "channel": "QR",
                     "transactionId": tx_id,
                     "qrCode": mock_qr,
-                    "amount": amount_mxn,
+                    "amount": amount_float,
                     "concept": concept,
                     "orderRef": order_ref,
                 },
@@ -237,7 +265,7 @@ class PeyClient:
             )
 
         payload: dict[str, Any] = {
-            "amount": round(amount_mxn, 2),
+            "amount": amount_float,
             "concept": concept[:40],
             "expiration": expiration_seconds or self._settings.pey_default_expiration_seconds,
             "numRef": self._numeric_codi_ref(order_ref),
@@ -246,10 +274,17 @@ class PeyClient:
         if self._settings.pey_bank_account_id:
             payload["bankAccountId"] = self._settings.pey_bank_account_id
 
-        data = await self._post_with_retry("/codi/qr", payload)
+        data = await self._post_charge("/codi/qr", payload, order_ref=order_ref)
+        qr_data = self._extract_qr_data(data)
+        if not qr_data:
+            raise PeyAPIError(
+                message="Pey no devolvió datos QR válidos para el cobro.",
+                status_code=502,
+                detail=data,
+            )
         return PeyChargeResult(
             pey_transaction_id=self._extract_transaction_id(data),
-            qr_data=self._extract_qr_data(data),
+            qr_data=qr_data,
             raw_response=data,
             mocked=False,
         )

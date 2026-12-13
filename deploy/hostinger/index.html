@@ -187,6 +187,21 @@
           <button onclick="sendWsPing()">WS Ping</button>
         </div>
       </div>
+      <div class="row" style="align-items: end; margin-top: 8px;">
+        <div>
+          <label for="loginUserInput">Usuario (JWT)</label>
+          <input id="loginUserInput" type="text" value="admin" />
+        </div>
+        <div>
+          <label for="loginPassInput">Contraseña</label>
+          <input id="loginPassInput" type="password" value="AdminPey2026!" />
+        </div>
+        <div class="btns">
+          <button class="primary" onclick="iniciarSesion()">Iniciar Sesión</button>
+          <button onclick="cerrarSesion()">Salir</button>
+          <span id="authStatus" class="muted">Sin sesión</span>
+        </div>
+      </div>
     </section>
 
     <!-- 1. Caja / Crear Orden CoDi -->
@@ -334,6 +349,16 @@
     let ws = null;
     let catalogo = [];
     let ultimaRef = null;
+    let authToken = localStorage.getItem("peypoints_jwt_token") || "";
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
 
     const PRESETS = {
       VISITS: { visitas_meta: 5, monto_minimo_ticket: 0.01, premio_descripcion: "Bebida Gratis de 12 oz" },
@@ -364,7 +389,7 @@
       const now = new Date().toLocaleTimeString();
       const cls = isPaid ? "log-paid" : "log-ev";
       const text = typeof detail === "string" ? detail : JSON.stringify(detail, null, 2);
-      entry.innerHTML = `<span class="log-time">[${now}]</span> <span class="${cls}">${tag}</span>\n${text}`;
+      entry.innerHTML = `<span class="log-time">[${escapeHtml(now)}]</span> <span class="${cls}">${escapeHtml(tag)}</span>\n${escapeHtml(text)}`;
       box.prepend(entry);
     }
 
@@ -376,19 +401,24 @@
       if (ws) {
         try { ws.close(); } catch (_) {}
       }
-      const wsProto = baseUrl.startsWith("https://") ? "wss://" : "ws://";
-      const hostPart = baseUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");
-      const wsUrl = `${wsProto}${hostPart}/ws/tablero`;
-
       const dot = document.getElementById("wsDot");
       const status = document.getElementById("wsStatus");
+      if (!authToken) {
+        dot.className = "dot";
+        status.textContent = "WS: inicia sesión para conectar";
+        return;
+      }
+      const wsProto = baseUrl.startsWith("https://") ? "wss://" : "ws://";
+      const hostPart = baseUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+      const wsUrl = `${wsProto}${hostPart}/ws/tablero?token=${encodeURIComponent(authToken)}`;
+
       status.textContent = "WS: conectando...";
       dot.className = "dot";
 
       ws = new WebSocket(wsUrl);
       ws.onopen = () => {
         dot.className = "dot ok";
-        status.textContent = `WS activo (${wsUrl})`;
+        status.textContent = `WS activo (${wsProto}${hostPart}/ws/tablero)`;
       };
       ws.onmessage = (ev) => {
         try {
@@ -397,10 +427,7 @@
           appendWsLog(parsed.evento || "MENSAJE", parsed.data || parsed, isPaid);
           if (isPaid) {
             loadOrdenes();
-            if (parsed.data && parsed.data.telefono) {
-              document.getElementById("expTelInput").value = parsed.data.telefono;
-              loadCliente();
-            }
+            loadCliente();
           }
         } catch (_) {
           appendWsLog("RAW", ev.data);
@@ -426,8 +453,9 @@
     }
 
     async function apiFetch(path, options = {}) {
+      const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {};
       const res = await fetch(`${baseUrl}${path}`, {
-        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        headers: { "Content-Type": "application/json", ...authHeaders, ...(options.headers || {}) },
         ...options
       });
       const data = await res.json().catch(() => ({}));
@@ -436,6 +464,35 @@
         throw new Error(`HTTP ${res.status}: ${msg}`);
       }
       return data;
+    }
+
+    async function iniciarSesion() {
+      const statusEl = document.getElementById("authStatus");
+      try {
+        const res = await apiFetch("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({
+            username: document.getElementById("loginUserInput").value.trim(),
+            password: document.getElementById("loginPassInput").value
+          })
+        });
+        authToken = res.access_token;
+        localStorage.setItem("peypoints_jwt_token", authToken);
+        statusEl.textContent = `Sesión: ${res.usuario.username} (${res.usuario.rol})`;
+        connectWebSocket();
+        await Promise.all([loadProductos(), loadOrdenes(), loadCliente(), loadConfigNegocio()]);
+      } catch (err) {
+        statusEl.textContent = `Error: ${err.message}`;
+      }
+    }
+
+    function cerrarSesion() {
+      authToken = "";
+      localStorage.removeItem("peypoints_jwt_token");
+      document.getElementById("authStatus").textContent = "Sin sesión";
+      if (ws) {
+        try { ws.close(); } catch (_) {}
+      }
     }
 
     async function checkHealth() {
@@ -457,7 +514,7 @@
         catalogo = await apiFetch("/api/productos");
         const sel = document.getElementById("prodSelect");
         sel.innerHTML = catalogo.map((p, idx) =>
-          `<option value="${idx}">${p.nombre} — $${p.precio_mxn.toFixed(2)} MXN</option>`
+          `<option value="${idx}">${escapeHtml(p.nombre)} — $${Number(p.precio_mxn).toFixed(2)} MXN</option>`
         ).join("");
         if (catalogo.length > 1) sel.value = "1";
         onProductChange();
@@ -492,13 +549,24 @@
       const out = document.getElementById("cobroResult");
       const qrBox = document.getElementById("qrBox");
       try {
-        const res = await apiFetch("/api/ordenes/cobrar", {
+        const prep = await apiFetch("/api/ordenes/preparar-cobro", {
           method: "POST",
           body: JSON.stringify(payload)
         });
+        const ok = window.confirm(
+          `Doble confirmación de cobro:\nCliente: ${prep.cliente_nombre} (${prep.cliente_telefono})\nMonto: $${Number(prep.monto_mxn).toFixed(2)} MXN\nCanal: ${prep.canal}\n\n¿Confirmar envío del cobro CoDi?`
+        );
+        if (!ok) {
+          out.textContent = `Cobro ${prep.num_ref} cancelado antes de confirmar.`;
+          return;
+        }
+        const res = await apiFetch(`/api/ordenes/${encodeURIComponent(prep.num_ref)}/confirmar`, {
+          method: "POST",
+          body: JSON.stringify({ confirmacion_token: prep.confirmacion_token, confirmado: true })
+        });
         ultimaRef = res.num_ref;
         document.getElementById("btnSimularUltima").disabled = false;
-        out.innerHTML = `Orden creada: <strong class="mono">${res.num_ref}</strong> · Estado: <span class="pill ${res.estado}">${res.estado}</span> · TX: <span class="mono">${res.pey_transaction_id}</span>`;
+        out.innerHTML = `Orden creada: <strong class="mono">${escapeHtml(res.num_ref)}</strong> · Estado: <span class="pill ${escapeHtml(res.estado)}">${escapeHtml(res.estado)}</span> · TX: <span class="mono">${escapeHtml(res.pey_transaction_id)}</span>`;
         if (res.qr_data) {
           qrBox.style.display = "block";
           qrBox.textContent = `Cadena QR CoDi: ${res.qr_data}`;
@@ -559,30 +627,32 @@
           return;
         }
         tbody.innerHTML = ordenes.map(o => {
+          const safeRef = escapeHtml(o.num_ref);
+          const safeEstado = escapeHtml(o.estado);
           let actions = "";
           if (o.estado === "PENDING") {
             actions = `
-              <button class="small success" onclick="simularPago('${o.num_ref}')">Simular Pago</button>
-              <button class="small warn" onclick="expirarOrden('${o.num_ref}')">Expirar</button>
+              <button class="small success" data-ref="${safeRef}" onclick="simularPago(this.dataset.ref)">Simular Pago</button>
+              <button class="small warn" data-ref="${safeRef}" onclick="expirarOrden(this.dataset.ref)">Expirar</button>
             `;
-          } else if (o.estado === "EXPIRED") {
-            actions = `<button class="small primary" onclick="reenviarOrden('${o.num_ref}')">Reenviar</button>`;
+          } else if (o.estado === "EXPIRED" || o.estado === "FAILED") {
+            actions = `<button class="small primary" data-ref="${safeRef}" onclick="reenviarOrden(this.dataset.ref)">Reenviar</button>`;
           } else {
             actions = `<span class="muted">Completada</span>`;
           }
           return `
             <tr>
-              <td class="mono">${o.num_ref}</td>
-              <td>${o.cliente_nombre}<br><span class="muted mono">${o.cliente_telefono}</span></td>
-              <td>$${o.monto_mxn.toFixed(2)}</td>
-              <td>${o.canal}</td>
-              <td><span class="pill ${o.estado}">${o.estado}</span></td>
+              <td class="mono">${safeRef}</td>
+              <td>${escapeHtml(o.cliente_nombre)}<br><span class="muted mono">${escapeHtml(o.cliente_telefono)}</span></td>
+              <td>$${Number(o.monto_mxn).toFixed(2)}</td>
+              <td>${escapeHtml(o.canal)}</td>
+              <td><span class="pill ${safeEstado}">${safeEstado}</span></td>
               <td class="btns">${actions}</td>
             </tr>
           `;
         }).join("");
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="6" class="muted">Error al cargar órdenes: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="muted">Error al cargar órdenes: ${escapeHtml(err.message)}</td></tr>`;
       }
     }
 
@@ -604,25 +674,28 @@
         const c = await apiFetch(`/api/clientes/${encodeURIComponent(tel)}`);
         const p = c.progreso;
         const cuponesHtml = c.cupones_activos.length
-          ? c.cupones_activos.map(cp => `
+          ? c.cupones_activos.map(cp => {
+              const safeCode = escapeHtml(cp.codigo_cupon);
+              return `
               <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:#0b101b;border:1px solid var(--border);border-radius:6px;margin-top:6px;">
-                <div><strong class="mono" style="color:var(--success);">${cp.codigo_cupon}</strong><br><span class="muted">${cp.descripcion}</span></div>
-                <button class="small success" onclick="canjearCupon('${cp.codigo_cupon}')">Canjear</button>
+                <div><strong class="mono" style="color:var(--success);">${safeCode}</strong><br><span class="muted">${escapeHtml(cp.descripcion)}</span></div>
+                <button class="small success" data-code="${safeCode}" onclick="canjearCupon(this.dataset.code)">Canjear</button>
               </div>
-            `).join("")
+            `;
+            }).join("")
           : `<div class="muted" style="margin-top:4px;">Sin cupones pendientes de canje.</div>`;
 
         box.innerHTML = `
-          <div><strong>${c.nombre}</strong> (<span class="mono">${c.telefono}</span>) · Nivel: <strong>${p.nivel_vip}</strong></div>
+          <div><strong>${escapeHtml(c.nombre)}</strong> (<span class="mono">${escapeHtml(c.telefono)}</span>) · Nivel: <strong>${escapeHtml(p.nivel_vip)}</strong></div>
           <div class="muted" style="margin-top:6px;">
-            Visitas: <strong>${p.visitas_acumuladas}/${p.visitas_meta}</strong> ·
-            Puntos: <strong>${p.puntos_saldo}</strong> ·
-            Gasto acum.: <strong>$${p.gasto_acumulado_mxn.toFixed(2)} / $${p.meta_mxn.toFixed(2)}</strong>
+            Visitas: <strong>${Number(p.visitas_acumuladas)}/${Number(p.visitas_meta)}</strong> ·
+            Puntos: <strong>${Number(p.puntos_saldo)}</strong> ·
+            Gasto acum.: <strong>$${Number(p.gasto_acumulado_mxn).toFixed(2)} / $${Number(p.meta_mxn).toFixed(2)}</strong>
           </div>
           <div style="margin-top:10px;"><label>Cupones Activos</label>${cuponesHtml}</div>
         `;
       } catch (err) {
-        box.innerHTML = `<span class="muted">${err.message}</span>`;
+        box.textContent = err.message;
       }
     }
 
