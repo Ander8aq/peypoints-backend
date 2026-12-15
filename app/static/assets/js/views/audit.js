@@ -212,8 +212,8 @@
                 <div style="font-size:11px;color:var(--text-muted);">Expiradas</div>
               </div>
               <div style="padding:10px;border:1px solid var(--border-subtle);background:rgba(15, 11, 26,0.85);border-radius:10px;">
-                <div style="font-size:18px;font-weight:700;color:var(--danger);">${orders.filter((o) => o.estado === "REJECTED").length}</div>
-                <div style="font-size:11px;color:var(--text-muted);">Rechazadas</div>
+                <div style="font-size:18px;font-weight:700;color:var(--danger);">${orders.filter((o) => o.estado === "REJECTED" || o.estado === "FAILED").length}</div>
+                <div style="font-size:11px;color:var(--text-muted);">Rechaz. / Fall.</div>
               </div>
             </div>
             <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);">

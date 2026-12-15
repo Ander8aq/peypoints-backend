@@ -14,7 +14,7 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $DeployEnvPath = Join-Path $ProjectRoot ".deploy.env"
 
 if (-not $SourceDir) {
-    $SourceDir = Join-Path $ProjectRoot "deploy\hostinger"
+    $SourceDir = Join-Path $ProjectRoot "app\static"
 }
 
 # 1. Cargar valores guardados desde .deploy.env si existe
@@ -114,11 +114,17 @@ if ($LASTEXITCODE -ne 0 -or -not $remoteDir) {
 }
 Write-Host "      Directorio remoto: $remoteDir" -ForegroundColor Green
 
-Write-Host "[2/4] Empaquetando y subiendo archivos desde $SourceDir ..." -ForegroundColor Cyan
-$remoteExtractCmd = "tar -xf - -C '$remoteDir' && find '$remoteDir' -type d -exec chmod 755 {} + && find '$remoteDir' -type f -exec chmod 644 {} + && ls -la '$remoteDir'"
-& tar.exe -cf - -C $SourceDir . | & ssh @sshBaseArgs $sshTarget $remoteExtractCmd
+Write-Host "[2/4] Empaquetando y subiendo archivos via SCP desde $SourceDir ..." -ForegroundColor Cyan
+$zipOut = Join-Path (Split-Path -Parent $ProjectRoot) "hackathon-hostinger.zip"
+& (Join-Path $PSScriptRoot "build-hostinger-zip.ps1") -SourceDir $SourceDir -OutputZip $zipOut
+& scp.exe -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=accept-new -o BatchMode=yes $zipOut "${sshTarget}:${remoteDir}/hackathon-hostinger.zip"
 if ($LASTEXITCODE -ne 0) {
-    throw "Error durante la transferencia de archivos por SSH."
+    throw "Error durante la transferencia SCP hacia Hostinger."
+}
+$remoteExtractCmd = "cd '$remoteDir' && unzip -o hackathon-hostinger.zip && rm -f hackathon-hostinger.zip schema_mysql.sql && find '$remoteDir' -type d -exec chmod 755 {} + && find '$remoteDir' -type f -exec chmod 644 {} + && ls -la '$remoteDir'"
+& ssh @sshBaseArgs $sshTarget $remoteExtractCmd
+if ($LASTEXITCODE -ne 0) {
+    throw "Error durante la extraccion remota en Hostinger."
 }
 
 $publicUrl = "https://$Subdomain.$Domain"

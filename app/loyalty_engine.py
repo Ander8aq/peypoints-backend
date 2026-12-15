@@ -1,6 +1,7 @@
 import json
 import uuid
 from abc import ABC, abstractmethod
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
@@ -45,6 +46,45 @@ def _to_int(value: Any, default: int, *, min_val: int = 1) -> int:
         return max(min_val, parsed)
     except (ValueError, TypeError):
         return default
+
+
+def _coupon_expiration(config_params: dict[str, Any]) -> datetime | None:
+    raw_days = config_params.get("vigencia_dias")
+    if raw_days is None or raw_days == "":
+        return None
+    days = _to_int(raw_days, 0, min_val=0)
+    if days <= 0:
+        return None
+    return utc_now() + timedelta(days=days)
+
+
+def _can_emit_monthly_coupon(
+    session: Session,
+    *,
+    cliente_id: int,
+    negocio_id: int | None,
+    config_params: dict[str, Any],
+) -> tuple[bool, int]:
+    raw_limit = config_params.get("limite_recompensas_mes")
+    if raw_limit is None or raw_limit == "":
+        return True, 0
+    limit = _to_int(raw_limit, 0, min_val=0)
+    if limit <= 0:
+        return True, 0
+    now = utc_now()
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    issued_this_month = int(
+        session.exec(
+            select(func.count())
+            .select_from(RecompensasCanjeadas)
+            .where(
+                RecompensasCanjeadas.cliente_id == cliente_id,
+                RecompensasCanjeadas.negocio_id == negocio_id,
+                RecompensasCanjeadas.creado_en >= month_start,
+            )
+        ).one()
+    )
+    return issued_this_month < limit, limit
 
 
 def get_or_create_cliente_saldo(
@@ -172,19 +212,32 @@ class VisitsLoyaltyStrategy(LoyaltyStrategy):
             saldo.visitas_acumuladas += 1
 
             if saldo.visitas_acumuladas >= visitas_meta:
-                codigo_cupon = f"WIN-{uuid.uuid4().hex[:8].upper()}"
-                cupon = RecompensasCanjeadas(
+                saldo.visitas_acumuladas = 0
+                can_emit, limit_mes = _can_emit_monthly_coupon(
+                    session,
                     cliente_id=cliente.id,  # type: ignore[arg-type]
                     negocio_id=negocio.id,
-                    codigo_cupon=codigo_cupon,
-                    descripcion=premio_desc,
-                    canjeado=False,
+                    config_params=config_params,
                 )
-                session.add(cupon)
-                saldo.visitas_acumuladas = 0
-                beneficio = (
-                    f"¡Meta de sellos cumplida! Cupón otorgado: {codigo_cupon} ({premio_desc})"
-                )
+                if can_emit:
+                    codigo_cupon = f"WIN-{uuid.uuid4().hex[:8].upper()}"
+                    cupon = RecompensasCanjeadas(
+                        cliente_id=cliente.id,  # type: ignore[arg-type]
+                        negocio_id=negocio.id,
+                        codigo_cupon=codigo_cupon,
+                        descripcion=premio_desc,
+                        canjeado=False,
+                        expira_en=_coupon_expiration(config_params),
+                    )
+                    session.add(cupon)
+                    beneficio = (
+                        f"¡Meta de sellos cumplida! Cupón otorgado: {codigo_cupon} ({premio_desc})"
+                    )
+                else:
+                    beneficio = (
+                        "Meta de sellos cumplida, pero se alcanzó el límite mensual de "
+                        f"recompensas ({limit_mes}/mes)."
+                    )
             else:
                 beneficio = (
                     f"Sello registrado: {saldo.visitas_acumuladas}/{visitas_meta} "
@@ -231,19 +284,32 @@ class SpendGoalLoyaltyStrategy(LoyaltyStrategy):
             excedente = (nuevo_gasto - meta_mxn).quantize(_CENT, rounding=ROUND_HALF_UP)
             saldo.gasto_acumulado_mxn = excedente
 
-            codigo_cupon = f"SPEND-{uuid.uuid4().hex[:8].upper()}"
-            cupon = RecompensasCanjeadas(
+            can_emit, limit_mes = _can_emit_monthly_coupon(
+                session,
                 cliente_id=cliente.id,  # type: ignore[arg-type]
                 negocio_id=negocio.id,
-                codigo_cupon=codigo_cupon,
-                descripcion=premio_desc,
-                canjeado=False,
+                config_params=config_params,
             )
-            session.add(cupon)
-            beneficio = (
-                f"¡Meta de consumo alcanzada! Cupón emitido: {codigo_cupon}. "
-                f"Remanente acumulado: ${excedente:.2f} MXN"
-            )
+            if can_emit:
+                codigo_cupon = f"SPEND-{uuid.uuid4().hex[:8].upper()}"
+                cupon = RecompensasCanjeadas(
+                    cliente_id=cliente.id,  # type: ignore[arg-type]
+                    negocio_id=negocio.id,
+                    codigo_cupon=codigo_cupon,
+                    descripcion=premio_desc,
+                    canjeado=False,
+                    expira_en=_coupon_expiration(config_params),
+                )
+                session.add(cupon)
+                beneficio = (
+                    f"¡Meta de consumo alcanzada! Cupón emitido: {codigo_cupon}. "
+                    f"Remanente acumulado: ${excedente:.2f} MXN"
+                )
+            else:
+                beneficio = (
+                    "Meta de consumo alcanzada, pero se alcanzó el límite mensual de "
+                    f"recompensas ({limit_mes}/mes). Remanente: ${excedente:.2f} MXN"
+                )
         else:
             saldo.gasto_acumulado_mxn = nuevo_gasto
             restante = (meta_mxn - nuevo_gasto).quantize(_CENT, rounding=ROUND_HALF_UP)

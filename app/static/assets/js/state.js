@@ -44,7 +44,7 @@
     chargeNombre: "Mauricio Martínez",
     chargeMonto: 65.0,
     chargeConcepto: "Latte Sin Culpa",
-    chargeExpSeconds: 300,
+    chargeExpSeconds: 360,
     chargeSubmitting: false,
     activeOrder: null,
     // Live payments filters
@@ -54,6 +54,7 @@
     livePage: 1,
     // Customers & Wallet
     clientes: [],
+    empresasAfiliadas: [],
     customerSearch: "",
     customerSegment: "ALL", // ALL | VIP | COUPONS | ACTIVE | NEW
     selectedPhone: "7221234567",

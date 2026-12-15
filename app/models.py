@@ -121,7 +121,7 @@ class Usuario(SQLModel, table=True):
     )
     negocio_id: int = Field(default=1, foreign_key="negocios_config.id", nullable=False, index=True)
     telefono: str | None = Field(
-        default=None, sa_column=Column(String(10), index=True, nullable=True)
+        default=None, sa_column=Column(String(10), unique=True, index=True, nullable=True)
     )
     activo: bool = Field(default=True, nullable=False)
     creado_en: datetime = Field(default_factory=utc_now, nullable=False)
@@ -182,9 +182,12 @@ class ProductoServicio(SQLModel, table=True):
     """Catálogo SQL de productos o servicios del comercio."""
 
     __tablename__ = "productos_servicios"
+    __table_args__ = (
+        UniqueConstraint("negocio_id", "codigo", name="uq_producto_negocio_codigo"),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
-    codigo: str = Field(sa_column=Column(String(64), unique=True, index=True, nullable=False))
+    codigo: str = Field(sa_column=Column(String(64), index=True, nullable=False))
     negocio_id: int = Field(default=1, foreign_key="negocios_config.id", nullable=False, index=True)
     nombre: str = Field(sa_column=Column(String(120), nullable=False))
     precio_mxn: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
@@ -307,4 +310,27 @@ class RecompensasCanjeadas(SQLModel, table=True):
     )
     descripcion: str = Field(sa_column=Column(String(255), nullable=False))
     canjeado: bool = Field(default=False, nullable=False)
+    expira_en: datetime | None = Field(default=None, nullable=True)
+    canjeado_en: datetime | None = Field(default=None, nullable=True)
     creado_en: datetime = Field(default_factory=utc_now, nullable=False)
+
+
+class AuditEvent(SQLModel, table=True):
+    """Registro persistente y sanitizado de auditoría técnica aislado por comercio."""
+
+    __tablename__ = "auditoria_eventos"
+
+    id: int | None = Field(default=None, primary_key=True)
+    negocio_id: int = Field(default=1, foreign_key="negocios_config.id", nullable=False, index=True)
+    tipo: str = Field(sa_column=Column(String(30), index=True, nullable=False))
+    accion: str = Field(sa_column=Column(String(64), nullable=False))
+    referencia: str | None = Field(
+        default=None, sa_column=Column(String(64), index=True, nullable=True)
+    )
+    estado: str = Field(default="OK", sa_column=Column(String(16), index=True, nullable=False))
+    detalle: str = Field(sa_column=Column(String(255), nullable=False))
+    metadata_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False),
+    )
+    creado_en: datetime = Field(default_factory=utc_now, index=True, nullable=False)

@@ -8,6 +8,7 @@
   function matchesStatus(o, filter) {
     if (filter === "ALL") return true;
     if (filter === "APPROVED") return o.estado === "PAID" || o.estado === "REWARDED";
+    if (filter === "REJECTED") return o.estado === "REJECTED" || o.estado === "FAILED";
     return o.estado === filter;
   }
 
@@ -25,7 +26,7 @@
           <button type="button" class="btn btn-amber btn-sm" data-exp-ref="${PeyUI.escapeHtml(o.num_ref)}">Expirar</button>
         </div>`;
     }
-    if (o.estado === "EXPIRED") {
+    if (o.estado === "EXPIRED" || o.estado === "FAILED") {
       return `
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${detailBtn}
@@ -202,7 +203,7 @@
     const approved = all.filter((o) => o.estado === "PAID" || o.estado === "REWARDED");
     const pending = all.filter((o) => o.estado === "PENDING");
     const expired = all.filter((o) => o.estado === "EXPIRED");
-    const rejected = all.filter((o) => o.estado === "REJECTED");
+    const rejected = all.filter((o) => o.estado === "REJECTED" || o.estado === "FAILED");
     const totalCollected = approved.reduce((acc, o) => acc + Number(o.monto_mxn || 0), 0);
 
     const wsPill =

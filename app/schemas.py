@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.models import CanalCobro, ModoLealtad, NivelVIP, RolUsuario, TipoProductoServicio
 from app.validators import (
     validate_mexican_phone,
+    validate_safe_logo_url,
     validate_safe_text,
     validate_strict_int,
     validate_strict_money,
@@ -126,6 +127,19 @@ class _CobroBaseRequest(BaseModel):
     canal: CanalCobro = Field(default=CanalCobro.PN, examples=["PN"])
     concepto: str = Field(..., min_length=1, max_length=40, examples=["Latte Sin Culpa"])
     nombre_cliente: str | None = Field(default=None, max_length=100)
+    expiracion_segundos: int | None = Field(default=None, examples=[360])
+
+    @field_validator("expiracion_segundos", mode="before")
+    @classmethod
+    def _validate_expiracion_segundos(cls, value: Any) -> int | None:
+        if value is None or value == "":
+            return None
+        return validate_strict_int(
+            value,
+            field_name="expiracion_segundos",
+            min_val=60,
+            max_val=3600,
+        )
 
     @field_validator("telefono", mode="before")
     @classmethod
@@ -206,6 +220,8 @@ class CobrarResponse(BaseModel):
     estado: str
     canal: str
     qr_data: str | None = None
+    concepto: str | None = None
+    expira_en: datetime | None = None
     mensaje: str
 
 
@@ -218,6 +234,8 @@ class ReenviarResponse(BaseModel):
     estado: str
     canal: str
     qr_data: str | None = None
+    concepto: str | None = None
+    expira_en: datetime | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -243,6 +261,9 @@ class CuponActivoResponse(BaseModel):
     codigo_cupon: str
     descripcion: str
     canjeado: bool
+    expira_en: datetime | None = None
+    canjeado_en: datetime | None = None
+    creado_en: datetime | None = None
 
 
 class HistorialPagoItem(BaseModel):
@@ -263,6 +284,7 @@ class ClienteExpedienteResponse(BaseModel):
     modo_actual: str
     progreso: ProgresoCliente
     cupones_activos: list[CuponActivoResponse]
+    cupones_historial: list[CuponActivoResponse] = Field(default_factory=list)
     historial_reciente: list[HistorialPagoItem]
 
 
@@ -331,6 +353,11 @@ class NegocioConfigUpdateRequest(BaseModel):
         if value is None or (isinstance(value, str) and not value.strip()):
             return None
         return validate_safe_text(value, field_name="campo_negocio", min_len=1, max_len=255)
+
+    @field_validator("logo_url", mode="before")
+    @classmethod
+    def _validate_logo_url(cls, value: Any) -> str | None:
+        return validate_safe_logo_url(value)
 
     @model_validator(mode="after")
     def _validate_regla_json(self) -> "NegocioConfigUpdateRequest":
@@ -416,6 +443,34 @@ class NegocioConfigUpdateRequest(BaseModel):
                 "umbral_oro": umbral_oro,
             }
 
+        raw_vig = self.regla_json.get("vigencia_dias")
+        if raw_vig is not None and raw_vig != "":
+            normalized["vigencia_dias"] = validate_strict_int(
+                raw_vig,
+                field_name="vigencia_dias",
+                min_val=1,
+                max_val=3650,
+            )
+
+        raw_lim = self.regla_json.get("limite_recompensas_mes")
+        if raw_lim is not None and raw_lim != "":
+            normalized["limite_recompensas_mes"] = validate_strict_int(
+                raw_lim,
+                field_name="limite_recompensas_mes",
+                min_val=1,
+                max_val=1000,
+            )
+
+        raw_cond = self.regla_json.get("condiciones_canje")
+        if raw_cond is not None and (not isinstance(raw_cond, str) or raw_cond.strip()):
+            normalized["condiciones_canje"] = validate_safe_text(
+                raw_cond,
+                field_name="condiciones_canje",
+                min_len=1,
+                max_len=200,
+                forbid_plus=True,
+            )
+
         self.regla_json = normalized
         return self
 
@@ -462,9 +517,24 @@ class OrdenResumenResponse(BaseModel):
     canal: str
     estado: str
     qr_data: str | None = None
+    concepto: str | None = None
+    expira_en: datetime | None = None
     doble_cobro_detectado: bool = False
     date_paid: datetime | None
     notification_sent: bool
+    creado_en: datetime
+
+
+class AuditEventResponse(BaseModel):
+    """Evento sanitizado de auditoría técnica del comercio."""
+
+    id: int
+    tipo: str
+    accion: str
+    referencia: str | None = None
+    estado: str
+    detalle: str
+    metadata_json: dict[str, Any] = Field(default_factory=dict)
     creado_en: datetime
 
 
@@ -616,6 +686,11 @@ class EmpresaAfiliadaCreateRequest(BaseModel):
             return None
         return validate_safe_text(value, field_name="campo", min_len=1, max_len=255)
 
+    @field_validator("logo_url", mode="before")
+    @classmethod
+    def _validate_logo(cls, value: Any) -> str | None:
+        return validate_safe_logo_url(value)
+
 
 class EmpresaAfiliadaUpdateRequest(BaseModel):
     """Actualización de empresa afiliada en el CRM."""
@@ -634,6 +709,11 @@ class EmpresaAfiliadaUpdateRequest(BaseModel):
         if value is None:
             return None
         return validate_safe_text(value, field_name="campo", min_len=1, max_len=255)
+
+    @field_validator("logo_url", mode="before")
+    @classmethod
+    def _validate_logo(cls, value: Any) -> str | None:
+        return validate_safe_logo_url(value)
 
 
 class RecompensaAfiliadaResponse(BaseModel):

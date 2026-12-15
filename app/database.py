@@ -88,6 +88,8 @@ def _ensure_schema_migrations(target_engine: Any) -> None:
         "recompensas_canjeadas": [
             ("negocio_id", "INTEGER DEFAULT 1"),
             ("empresa_afiliada_id", "INTEGER"),
+            ("expira_en", "DATETIME"),
+            ("canjeado_en", "DATETIME"),
         ],
     }
 
@@ -133,6 +135,24 @@ def _ensure_schema_migrations(target_engine: Any) -> None:
                         conn.execute(text(ddl))
                     except Exception as exc:
                         logger.warning("Migración MySQL omitida (%s): %s", ddl, exc)
+
+        if "usuarios" in existing_tables:
+            u_indexes = inspector.get_indexes("usuarios")
+            has_unique_tel = any(
+                idx.get("unique") and idx.get("column_names") == ["telefono"] for idx in u_indexes
+            )
+            if not has_unique_tel:
+                try:
+                    conn.execute(
+                        text(
+                            "CREATE UNIQUE INDEX ix_usuarios_telefono_unique "
+                            "ON usuarios (telefono)"
+                        )
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "No se pudo crear índice único en usuarios(telefono): %s", exc
+                    )
 
         if "ledger_puntos" in existing_tables:
             indexes = inspector.get_indexes("ledger_puntos")

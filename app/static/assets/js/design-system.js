@@ -61,6 +61,9 @@
     if (st === "REJECTED") {
       return `<span class="badge badge-danger"><span class="badge-dot"></span>Rechazada</span>`;
     }
+    if (st === "FAILED") {
+      return `<span class="badge badge-danger"><span class="badge-dot"></span>Fallida</span>`;
+    }
     return `<span class="badge badge-neutral">${escapeHtml(st)}</span>`;
   }
 

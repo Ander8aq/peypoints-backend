@@ -13,6 +13,7 @@ from app.config import Settings, get_settings
 from app.database import get_session
 from app.loyalty_engine import LoyaltyEngine
 from app.models import (
+    AuditEvent,
     Cliente,
     EstadoOrden,
     LedgerPuntos,
@@ -320,6 +321,20 @@ async def process_verified_pey_event(
         orden.transacciones_previas = prev_txs
         orden.doble_cobro_detectado = True
         session.add(orden)
+        session.add(
+            AuditEvent(
+                negocio_id=orden.negocio_id,
+                tipo="OPERACION",
+                accion="DOBLE_COBRO_DETECTADO",
+                referencia=orden.num_ref,
+                estado="WARN",
+                detalle=(
+                    "Segundo pago CoDi detectado para orden ya liquidada "
+                    f"(${orden.monto_mxn:.2f} MXN)."
+                ),
+                metadata_json={"pey_transaction_id_duplicado": effective_tx_id},
+            )
+        )
         session.commit()
 
         logger.warning(
@@ -341,7 +356,8 @@ async def process_verified_pey_event(
                     ),
                     "timestamp": utc_now().isoformat().replace("+00:00", "Z"),
                 },
-            }
+            },
+            negocio_id=orden.negocio_id,
         )
         return WebhookAckResponse(
             received=True,
@@ -395,11 +411,29 @@ async def process_verified_pey_event(
         },
     }
 
-    sent_clients = await ws_manager.broadcast_json(ws_payload)
+    sent_clients = await ws_manager.broadcast_json(ws_payload, negocio_id=orden.negocio_id)
+    session.add(
+        AuditEvent(
+            negocio_id=orden.negocio_id,
+            tipo="RECOMPENSA",
+            accion="PAGO_CONFIRMADO",
+            referencia=orden.num_ref,
+            estado="OK",
+            detalle=(
+                f"Pago CoDi confirmado (${orden.monto_mxn:.2f} MXN). "
+                f"{asiento.beneficio_otorgado}"
+            )[:255],
+            metadata_json={
+                "pey_transaction_id": effective_tx_id,
+                "monto_mxn": float(orden.monto_mxn),
+                "nuevo_cupon": nuevo_cupon,
+            },
+        )
+    )
     if sent_clients > 0:
         orden.notification_sent = True
         session.add(orden)
-        session.commit()
+    session.commit()
 
     return WebhookAckResponse(received=True, idempotent_processed=True)
 

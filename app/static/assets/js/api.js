@@ -9,12 +9,6 @@
   const LS_AUTH_BASE = "peypoints_jwt_base";
   const LS_REDEEMED = "peypoints_redeemed_coupons";
 
-  // Demo operator credentials matching seeded backend defaults (seed.py / config.py)
-  const DEMO_OPERATOR = {
-    username: "admin",
-    password: ["Admin", "Pey", "2026!"].join(""),
-  };
-
   function detectInitialBaseUrl() {
     const saved = localStorage.getItem("peypoints_base_url");
     if (saved) return saved.replace(/\/+$/, "");
@@ -102,29 +96,22 @@
     return data;
   }
 
-  function logout() {
-    clearAuth();
+  function notifyAuthRequired() {
+    window.dispatchEvent(new CustomEvent("peypoints:auth-required"));
   }
 
+  function logout() {
+    clearAuth();
+    notifyAuthRequired();
+  }
+
+  // Sin auto-login: solo devuelve el token vigente; si no hay sesion pide login real.
   async function ensureAuthenticated(force = false) {
-    if (!force) {
-      const existing = getToken();
-      if (existing) return existing;
-    } else {
-      clearAuth();
-    }
-    if (authPromise) return authPromise;
-    authPromise = (async () => {
-      try {
-        const data = await login(DEMO_OPERATOR.username, DEMO_OPERATOR.password);
-        return data.access_token || null;
-      } catch (_) {
-        return null;
-      } finally {
-        authPromise = null;
-      }
-    })();
-    return authPromise;
+    if (force) clearAuth();
+    const existing = getToken();
+    if (existing) return existing;
+    notifyAuthRequired();
+    return null;
   }
 
   function setBaseUrl(nextUrl) {
@@ -186,23 +173,29 @@
     }
   }
 
-  function recordRedeemedCoupon(coupon) {
+  function recordRedeemedCoupon(coupon, telefono = null) {
     if (!coupon || !coupon.codigo_cupon) return;
     const list = readRedeemedCache().filter((x) => x.codigo_cupon !== coupon.codigo_cupon);
     list.unshift({
       codigo_cupon: coupon.codigo_cupon,
       descripcion: coupon.descripcion || "Recompensa canjeada",
+      telefono: telefono || global.PeyState?.state?.selectedPhone || null,
       canjeado: true,
       canjeado_en: new Date().toISOString(),
     });
     localStorage.setItem(LS_REDEEMED, JSON.stringify(list.slice(0, 50)));
   }
 
-  async function apiFetch(path, options = {}, _retried = false) {
+  async function apiFetch(path, options = {}) {
     const isPublic = path === "/health" || path.startsWith("/api/auth/");
     let token = isPublic ? null : getToken();
     if (!isPublic && !token) {
       token = await ensureAuthenticated(false);
+      if (!token) {
+        const err = new Error("Inicia sesion para continuar.");
+        err.status = 401;
+        throw err;
+      }
     }
 
     const headers = {
@@ -216,11 +209,9 @@
       headers,
     });
 
-    if (res.status === 401 && !isPublic && !_retried) {
-      const freshToken = await ensureAuthenticated(true);
-      if (freshToken) {
-        return apiFetch(path, options, true);
-      }
+    if (res.status === 401 && !isPublic) {
+      clearAuth();
+      notifyAuthRequired();
     }
 
     const data = await res.json().catch(() => ({}));
@@ -352,7 +343,9 @@
 
     const activeCoupons = Array.isArray(data.cupones_activos) ? data.cupones_activos : [];
     const activeCodes = new Set(activeCoupons.map((c) => c.codigo_cupon));
-    const redeemedExtras = readRedeemedCache().filter((c) => !activeCodes.has(c.codigo_cupon));
+    const redeemedExtras = readRedeemedCache().filter(
+      (c) => !activeCodes.has(c.codigo_cupon) && (!c.telefono || c.telefono === data.telefono)
+    );
     const cuponesHistorial = Array.isArray(data.cupones_historial)
       ? data.cupones_historial
       : [...activeCoupons, ...redeemedExtras];
@@ -529,6 +522,7 @@
     resetBaseUrl,
     login,
     logout,
+    isAuthenticated: () => Boolean(getToken()),
     getToken,
     getAuthUser,
     ensureAuthenticated,
@@ -539,12 +533,30 @@
     // Endpoints (aligned with FastAPI v2.0 backend)
     health: () => apiFetch("/health"),
     getProductos: () => apiFetch("/api/productos"),
+    createProducto: (payload) =>
+      apiFetch("/api/productos", { method: "POST", body: JSON.stringify(payload) }),
+    deleteProducto: (codigo) =>
+      apiFetch(`/api/productos/${encodeURIComponent(codigo)}`, { method: "DELETE" }),
+    getUsuarios: () => apiFetch("/api/auth/usuarios"),
+    createUsuario: (payload) =>
+      apiFetch("/api/auth/usuarios", { method: "POST", body: JSON.stringify(payload) }),
+    getEmpresasAfiliadas: (soloActivas = true) =>
+      apiFetch(`/api/crm/empresas-afiliadas?solo_activas=${soloActivas ? "true" : "false"}`),
+    createEmpresaAfiliada: (payload) =>
+      apiFetch("/api/crm/empresas-afiliadas", { method: "POST", body: JSON.stringify(payload) }),
+    createRecompensaAfiliada: (payload) =>
+      apiFetch("/api/crm/recompensas-afiliadas", { method: "POST", body: JSON.stringify(payload) }),
+    emitirRecompensaAfiliada: (recompensaId, telefono) =>
+      apiFetch(`/api/crm/recompensas-afiliadas/${encodeURIComponent(recompensaId)}/emitir`, {
+        method: "POST",
+        body: JSON.stringify({ telefono }),
+      }),
     getOrdenes: (limit = 100) => apiFetch(`/api/ordenes?limit=${limit}`),
     getOrden: (numRef) => apiFetch(`/api/ordenes/${encodeURIComponent(numRef)}`),
     cobrar: (payload) => {
       const cleanPayload = {
         ...payload,
-        confirmado: payload?.confirmado ?? true,
+        confirmado: payload?.confirmado === true,
         concepto: sanitizeSafeText(payload?.concepto, 40, 10),
         nombre_cliente: payload?.nombre_cliente
           ? sanitizeSafeText(payload.nombre_cliente, 100)

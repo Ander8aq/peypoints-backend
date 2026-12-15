@@ -28,7 +28,7 @@
     const hasReward = st === "REWARDED";
     const isPaid = st === "PAID" || st === "REWARDED";
     const isPending = st === "PENDING";
-    const isExpired = st === "EXPIRED" || st === "REJECTED";
+    const isExpired = st === "EXPIRED" || st === "REJECTED" || st === "FAILED";
 
     const steps = [
       {
@@ -46,7 +46,9 @@
             : "Notificación Push CoDi enviada al celular del cliente."
           : st === "REJECTED"
             ? "La solicitud fue rechazada por el banco o usuario."
-            : st === "EXPIRED"
+            : st === "FAILED"
+              ? "Fallo al despachar la solicitud ante Pey; puedes reenviar el cobro."
+              : st === "EXPIRED"
               ? "La solicitud expiró antes de confirmarse el pago."
               : isPaid
                 ? "Autorización bancaria CoDi completada."
@@ -206,7 +208,7 @@
             <div class="field">
               <label class="field-label" for="chargeExpSelect">Vigencia del cobro CoDi</label>
               <select id="chargeExpSelect" class="select">
-                <option value="300" ${Number(state.chargeExpSeconds) === 300 ? "selected" : ""}>5 minutos (estándar)</option>
+                <option value="360" ${Number(state.chargeExpSeconds) === 360 ? "selected" : ""}>6 minutos (estándar CoDi)</option>
                 <option value="900" ${Number(state.chargeExpSeconds) === 900 ? "selected" : ""}>15 minutos</option>
                 <option value="1800" ${Number(state.chargeExpSeconds) === 1800 ? "selected" : ""}>30 minutos</option>
               </select>
@@ -358,7 +360,7 @@
                         ${PeyIcons.icon("refresh", 14)} Consultar estado
                       </button>
                     `
-                        : active.estado === "EXPIRED"
+                        : active.estado === "EXPIRED" || active.estado === "FAILED"
                           ? `<button type="button" class="btn btn-primary btn-sm" id="btnReenviarActivo">
                               ${PeyIcons.icon("send", 14)} Reenviar cobro CoDi
                             </button>`
@@ -609,6 +611,14 @@
         return;
       }
 
+      const canalLabel = state.chargeCanal === "QR" ? "Código QR en mostrador" : "Notificación Push (PN)";
+      const confirmed = await PeyUI.confirmDialog({
+        title: "Confirmar cobro CoDi",
+        message: `¿Autorizas emitir el cobro de ${PeyUI.formatMXN(monto)} MXN (${concepto.slice(0, 40)}) a ${String(state.chargeNombre || "").trim() || "Cliente"} (${tel}) vía ${canalLabel}?`,
+        confirmLabel: `Confirmar ${PeyUI.formatMXN(monto)} MXN`,
+      });
+      if (!confirmed) return;
+
       numpadBuffer = null;
       state.chargeSubmitting = true;
       PeyState.notify("charge-submitting");
@@ -620,7 +630,8 @@
           monto_mxn: Number(monto.toFixed(2)),
           canal: state.chargeCanal,
           concepto: concepto.slice(0, 40),
-          expiracion_segundos: Number(state.chargeExpSeconds || 300),
+          expiracion_segundos: Number(state.chargeExpSeconds || 360),
+          confirmado: true,
         });
         state.activeOrder = {
           ...res,

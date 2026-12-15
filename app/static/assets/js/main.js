@@ -382,14 +382,6 @@
               nuevo_cupon: d.nuevo_cupon,
             };
           }
-          if (d.telefono) {
-            PeyState.state.lastRewardPhone = d.telefono;
-            setTimeout(() => {
-              if (PeyState.state.lastRewardPhone === d.telefono) {
-                PeyState.state.lastRewardPhone = null;
-              }
-            }, 3500);
-          }
           PeyUI.showToast({
             title: `Pago CoDi confirmado · ${PeyUI.formatMXN(d.monto_mxn)}`,
             message: d.beneficio_otorgado || `${d.cliente} (${d.num_ref})`,
@@ -397,9 +389,17 @@
             duration: 5500,
           });
           await Promise.all([refreshOrders(), refreshClientes(), refreshAudit()]);
-          if (d.telefono) {
-            PeyState.state.selectedPhone = d.telefono;
-            await loadClient(d.telefono);
+          const matchedOrder = (PeyState.state.ordenes || []).find((o) => o.num_ref === d.num_ref);
+          const resolvedPhone = d.telefono || matchedOrder?.cliente_telefono || null;
+          if (resolvedPhone) {
+            PeyState.state.lastRewardPhone = resolvedPhone;
+            setTimeout(() => {
+              if (PeyState.state.lastRewardPhone === resolvedPhone) {
+                PeyState.state.lastRewardPhone = null;
+              }
+            }, 3500);
+            PeyState.state.selectedPhone = resolvedPhone;
+            await loadClient(resolvedPhone);
           }
         } else if (
           evt === "ORDEN_EXPIRADA" ||
@@ -438,36 +438,105 @@
     pushWsLog("CLIENT -> SERVER", "ping");
   }
 
+  function showLoginScreen(message) {
+    if (document.getElementById("authOverlay")) {
+      const m = document.getElementById("authMsg");
+      if (m && message) m.textContent = message;
+      return;
+    }
+    const ov = document.createElement("div");
+    ov.id = "authOverlay";
+    ov.style.cssText =
+      "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(10,7,19,0.94);padding:20px;";
+    ov.innerHTML = `
+      <form id="authForm" class="card card--elevated" style="width:100%;max-width:380px;display:flex;flex-direction:column;gap:14px;" autocomplete="on">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img class="brand-logo" src="assets/img/logo.png" alt="" width="38" height="38" />
+          <div>
+            <h2 class="view-title" style="font-size:1.2rem;">PeyPoints</h2>
+            <p class="view-desc" style="margin:0;">Inicia sesión para continuar</p>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="authUser">Usuario</label>
+          <input id="authUser" class="input" type="text" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label class="field-label" for="authPass">Contraseña</label>
+          <input id="authPass" class="input" type="password" autocomplete="current-password" required />
+        </div>
+        <p id="authMsg" style="font-size:12.5px;color:var(--danger,#ff6b6b);min-height:16px;margin:0;"></p>
+        <button type="submit" class="btn btn-primary btn-block" id="authSubmit">Entrar</button>
+      </form>`;
+    document.body.appendChild(ov);
+    const msg = ov.querySelector("#authMsg");
+    if (message) msg.textContent = message;
+    ov.querySelector("#authForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = ov.querySelector("#authSubmit");
+      btn.disabled = true;
+      msg.textContent = "";
+      try {
+        await PeyAPI.login(ov.querySelector("#authUser").value, ov.querySelector("#authPass").value);
+        ov.remove();
+        await bootstrap();
+      } catch (err) {
+        msg.textContent = err.message || "No se pudo iniciar sesión.";
+        btn.disabled = false;
+      }
+    });
+    ov.querySelector("#authUser").focus();
+  }
+
   async function bootstrap() {
     const { state } = PeyState;
+    if (!PeyAPI.isAuthenticated()) {
+      state.loading = false;
+      renderActiveView();
+      showLoginScreen();
+      return;
+    }
     state.loading = true;
     state.apiStatus = "checking";
     renderActiveView();
 
-    await PeyAPI.ensureAuthenticated().catch(() => null);
-    connectWs();
+    const authUser = PeyAPI.getAuthUser ? PeyAPI.getAuthUser() : null;
+    const isClientOnly = authUser?.rol === "CLIENTE";
+
+    if (isClientOnly) {
+      state.role = "client";
+      state.route = "wallet";
+      if (authUser.telefono) state.selectedPhone = authUser.telefono;
+    } else {
+      connectWs();
+    }
 
     try {
-      const [health, productos, ordenes, config, clientes, auditLogs] = await Promise.all([
-        PeyAPI.health(),
-        PeyAPI.getProductos(),
-        PeyAPI.getOrdenes(100),
-        PeyAPI.getNegocioConfig(),
-        PeyAPI.getClientes().catch(() => []),
-        PeyAPI.getAuditoria({ limit: 100 }).catch(() => []),
-      ]);
+      const [health, productos, ordenes, config, clientes, auditLogs, empresasAfiliadas] =
+        await Promise.all([
+          PeyAPI.health(),
+          PeyAPI.getProductos(),
+          isClientOnly ? Promise.resolve([]) : PeyAPI.getOrdenes(100),
+          PeyAPI.getNegocioConfig(),
+          isClientOnly ? Promise.resolve([]) : PeyAPI.getClientes().catch(() => []),
+          isClientOnly ? Promise.resolve([]) : PeyAPI.getAuditoria({ limit: 100 }).catch(() => []),
+          PeyAPI.getEmpresasAfiliadas().catch(() => []),
+        ]);
       state.health = health;
       state.apiStatus = "ok";
       state.productos = productos;
       state.ordenes = ordenes;
       state.config = config;
+      state.empresasAfiliadas = empresasAfiliadas;
       state.clientes = PeyAPI.normalizeClientesList
         ? PeyAPI.normalizeClientesList(clientes, ordenes)
         : clientes;
       state.auditLogs =
         Array.isArray(auditLogs) && auditLogs.length
           ? auditLogs
-          : await PeyAPI.getAuditoria({ limit: 100 }).catch(() => []);
+          : isClientOnly
+            ? []
+            : await PeyAPI.getAuditoria({ limit: 100 }).catch(() => []);
       state.devSimEnabled = health.pey_mode === "mock";
 
       if (state.clientes.length && !state.clientes.some((c) => c.telefono === state.selectedPhone)) {
@@ -515,6 +584,7 @@
     });
 
     document.getElementById("sidebarBackdrop")?.addEventListener("click", closeMobileDrawer);
+    document.getElementById("topbarLogoutBtn")?.addEventListener("click", () => PeyAPI.logout());
 
     // Subscribe view updates
     let rafPending = false;
@@ -537,6 +607,10 @@
       }
     }
   }
+
+  window.addEventListener("peypoints:auth-required", () => {
+    showLoginScreen("Tu sesión terminó. Inicia sesión de nuevo.");
+  });
 
   window.addEventListener("DOMContentLoaded", () => {
     initDomEvents();

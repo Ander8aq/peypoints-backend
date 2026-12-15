@@ -49,7 +49,7 @@
     return res.slice(data.length);
   }
 
-  // EC Level M specs for Versions 1..10: [totalCodewords, ecPerBlock, g1Blocks, g1Data, g2Blocks, g2Data]
+  // EC Level M specs for Versions 1..23: [totalCodewords, ecPerBlock, g1Blocks, g1Data, g2Blocks, g2Data]
   const SPECS = {
     1: [26, 10, 1, 16, 0, 0],
     2: [44, 16, 1, 28, 0, 0],
@@ -61,6 +61,19 @@
     8: [242, 22, 2, 38, 2, 39],
     9: [292, 22, 3, 36, 2, 37],
     10: [346, 26, 4, 43, 1, 44],
+    11: [404, 30, 1, 50, 4, 51],
+    12: [466, 22, 6, 36, 2, 37],
+    13: [532, 22, 8, 37, 1, 38],
+    14: [581, 24, 4, 40, 5, 41],
+    15: [655, 24, 5, 41, 5, 42],
+    16: [733, 28, 7, 45, 3, 46],
+    17: [815, 28, 10, 46, 1, 47],
+    18: [901, 26, 9, 43, 4, 44],
+    19: [991, 26, 3, 44, 11, 45],
+    20: [1085, 26, 3, 41, 13, 42],
+    21: [1156, 26, 17, 42, 0, 0],
+    22: [1258, 28, 17, 46, 0, 0],
+    23: [1364, 28, 4, 47, 14, 48],
   };
 
   const ALIGN_POS = {
@@ -74,20 +87,35 @@
     8: [6, 24, 42],
     9: [6, 26, 46],
     10: [6, 28, 50],
+    11: [6, 30, 54],
+    12: [6, 32, 58],
+    13: [6, 34, 62],
+    14: [6, 26, 46, 66],
+    15: [6, 26, 48, 70],
+    16: [6, 26, 50, 74],
+    17: [6, 30, 54, 78],
+    18: [6, 30, 56, 82],
+    19: [6, 30, 58, 86],
+    20: [6, 34, 62, 90],
+    21: [6, 28, 50, 72, 94],
+    22: [6, 26, 50, 74, 98],
+    23: [6, 30, 54, 78, 102],
   };
+
+  const MAX_QR_VERSION = 23;
 
   function encodeBytes(text) {
     const bytes = new TextEncoder().encode(text);
     let version = 1;
-    while (version <= 10) {
+    while (version <= MAX_QR_VERSION) {
       const s = SPECS[version];
       const cap = s[2] * s[3] + s[4] * s[5];
       const headerBytes = version < 10 ? 2 : 3;
       if (bytes.length + headerBytes <= cap) break;
       version++;
     }
-    if (version > 10) {
-      return encodeBytes(text.slice(0, 210));
+    if (version > MAX_QR_VERSION) {
+      throw new Error("La cadena QR excede la capacidad máxima soportada (857 bytes).");
     }
 
     const spec = SPECS[version];
@@ -279,7 +307,20 @@
   }
 
   function renderQrSvg(text, pixelSize = 180) {
-    const encoded = encodeBytes(String(text || "PEYPOINTS"));
+    const raw = String(text || "").trim();
+    if (
+      raw.startsWith("data:image/") ||
+      raw.startsWith("https://") ||
+      raw.startsWith("http://") ||
+      raw.startsWith("iVBOR")
+    ) {
+      const src = raw.startsWith("iVBOR") ? `data:image/png;base64,${raw}` : raw;
+      const safeSrc = src.replace(/[&"'<>]/g, (c) =>
+        ({ "&": "&amp;", '"': "&quot;", "'": "&#39;", "<": "&lt;", ">": "&gt;" })[c]
+      );
+      return `<img src="${safeSrc}" width="${pixelSize}" height="${pixelSize}" style="display:block;width:${pixelSize}px;height:${pixelSize}px;border-radius:8px;background:#FFFFFF;object-fit:contain;" alt="Código QR CoDi" />`;
+    }
+    const encoded = encodeBytes(raw || "PEYPOINTS");
     const { size, grid } = buildMatrix(encoded.version, encoded.data);
     const paths = [];
     for (let r = 0; r < size; r++) {

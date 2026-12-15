@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from sqlmodel import Session, select
 
-from app.auth import hash_password
+from app.auth import hash_password, verify_password
 from app.config import get_settings
 from app.database import engine, init_db
 from app.loyalty_engine import get_or_create_cliente_saldo
@@ -73,6 +73,9 @@ def run_seed() -> None:
                 activo=True,
             )
             session.add(admin_user)
+        elif not verify_password(settings.seed_admin_password, admin_user.password_hash):
+            admin_user.password_hash = hash_password(settings.seed_admin_password)
+            session.add(admin_user)
 
         cajero_user = session.exec(
             select(Usuario).where(Usuario.username == settings.seed_cajero_username)
@@ -86,6 +89,9 @@ def run_seed() -> None:
                 negocio_id=negocio.id,  # type: ignore[arg-type]
                 activo=True,
             )
+            session.add(cajero_user)
+        elif not verify_password(settings.seed_cajero_password, cajero_user.password_hash):
+            cajero_user.password_hash = hash_password(settings.seed_cajero_password)
             session.add(cajero_user)
         session.commit()
 

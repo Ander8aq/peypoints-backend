@@ -25,6 +25,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, col, select
@@ -43,8 +44,10 @@ from app.database import engine, get_session, init_db
 from app.loyalty_engine import get_or_create_cliente_saldo
 from app.models import (
     NIVEL_VIP_RANK,
+    AuditEvent,
     CanalCobro,
     Cliente,
+    ClienteNegocioSaldo,
     EmpresaAfiliada,
     EstadoOrden,
     LedgerPuntos,
@@ -61,6 +64,7 @@ from app.models import (
 )
 from app.pey_client import PeyAPIError, PeyChargeResult, PeyClient
 from app.schemas import (
+    AuditEventResponse,
     CanjearCuponCodigoRequest,
     CanjearCuponResponse,
     ClienteExpedienteResponse,
@@ -112,6 +116,75 @@ ws_manager = ConnectionManager()
 pey_client = PeyClient(settings=settings)
 
 _CONFIRMATION_TTL_SECONDS = 120
+
+
+class _SimpleRateLimiter:
+    """Limitador de tasa por IP en ventana deslizante (B10 / P-12)."""
+
+    def __init__(self) -> None:
+        self._hits: dict[tuple[str, str], list[float]] = {}
+
+    def check(self, *, bucket: str, client_ip: str, limit: int, window_seconds: int = 60) -> None:
+        now = time.monotonic()
+        key = (bucket, client_ip)
+        cutoff = now - window_seconds
+        recent = [ts for ts in self._hits.get(key, []) if ts > cutoff]
+        if len(recent) >= limit:
+            self._hits[key] = recent
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Demasiadas solicitudes desde esta IP. Intenta nuevamente en unos segundos.",
+            )
+        recent.append(now)
+        self._hits[key] = recent
+
+    def reset(self) -> None:
+        self._hits.clear()
+
+
+rate_limiter = _SimpleRateLimiter()
+
+
+def _rate_limit(bucket: str, limit: int, window_seconds: int = 60):
+    def _dep(request: Request) -> None:
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        client_ip = forwarded or (request.client.host if request.client else "unknown")
+        rate_limiter.check(
+            bucket=bucket,
+            client_ip=client_ip,
+            limit=limit,
+            window_seconds=window_seconds,
+        )
+
+    return _dep
+
+
+def _user_negocio_id(user: Usuario, app_settings: Settings) -> int:
+    return int(user.negocio_id or app_settings.default_negocio_id)
+
+
+def _record_audit(
+    session: Session,
+    *,
+    negocio_id: int,
+    tipo: str,
+    accion: str,
+    detalle: str,
+    estado: str = "OK",
+    referencia: str | None = None,
+    metadata_json: dict[str, Any] | None = None,
+) -> None:
+    session.add(
+        AuditEvent(
+            negocio_id=negocio_id,
+            tipo=tipo,
+            accion=accion,
+            referencia=referencia,
+            estado=estado,
+            detalle=detalle[:255],
+            metadata_json=metadata_json or {},
+        )
+    )
 
 _DEFAULT_PRODUCTOS_SEED: list[dict[str, Any]] = [
     {
@@ -403,6 +476,7 @@ async def _dispatch_pey_charge(
     monto_mxn: Decimal,
     concepto: str,
     num_ref: str,
+    expiration_seconds: int | None = None,
 ) -> PeyChargeResult:
     try:
         if canal == CanalCobro.PN:
@@ -411,11 +485,13 @@ async def _dispatch_pey_charge(
                 amount_mxn=monto_mxn,
                 concept=concepto,
                 order_ref=num_ref,
+                expiration_seconds=expiration_seconds,
             )
         return await pey_client.create_qr_charge(
             amount_mxn=monto_mxn,
             concept=concepto,
             order_ref=num_ref,
+            expiration_seconds=expiration_seconds,
         )
     except PeyAPIError as exc:
         raise HTTPException(
@@ -482,7 +558,12 @@ def _authenticate_user(session: Session, username: str, password: str) -> Usuari
     return usuario
 
 
-@app.post("/api/auth/login", response_model=TokenResponse, tags=["Autenticación"])
+@app.post(
+    "/api/auth/login",
+    response_model=TokenResponse,
+    tags=["Autenticación"],
+    dependencies=[Depends(_rate_limit("auth_login", limit=20, window_seconds=60))],
+)
 def login_json(
     payload: LoginRequest,
     session: Session = Depends(get_session),
@@ -505,7 +586,12 @@ def login_json(
     )
 
 
-@app.post("/api/auth/token", response_model=TokenResponse, tags=["Autenticación"])
+@app.post(
+    "/api/auth/token",
+    response_model=TokenResponse,
+    tags=["Autenticación"],
+    dependencies=[Depends(_rate_limit("auth_token", limit=20, window_seconds=60))],
+)
 async def login_oauth2_form(
     request: Request,
     session: Session = Depends(get_session),
@@ -550,13 +636,14 @@ async def login_oauth2_form(
     response_model=UsuarioResponse,
     status_code=status.HTTP_201_CREATED,
     tags=["Autenticación"],
+    dependencies=[Depends(_rate_limit("auth_registro", limit=15, window_seconds=60))],
 )
 def registrar_cliente_usuario(
     payload: RegistroClienteRequest,
     session: Session = Depends(get_session),
     app_settings: Settings = Depends(get_settings),
 ) -> UsuarioResponse:
-    """Registro público exclusivo de clientes; bloquea escalada a ADMIN o CAJERO."""
+    """Registro público exclusivo de clientes; bloquea escalada y secuestro de teléfonos (P-02)."""
     if payload.rol is not None and payload.rol.strip().upper() != RolUsuario.CLIENTE.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -569,6 +656,27 @@ def registrar_cliente_usuario(
             status_code=status.HTTP_409_CONFLICT,
             detail="El nombre de usuario ya está registrado.",
         )
+
+    if payload.telefono:
+        existing_tel_user = session.exec(
+            select(Usuario).where(Usuario.telefono == payload.telefono)
+        ).first()
+        if existing_tel_user:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Ese número telefónico ya está vinculado a otra cuenta.",
+            )
+        existing_cliente = session.exec(
+            select(Cliente).where(Cliente.telefono == payload.telefono)
+        ).first()
+        if existing_cliente:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Este teléfono ya cuenta con historial en tienda; solicita al personal "
+                    "en mostrador la vinculación verificada de tu cuenta."
+                ),
+            )
 
     negocio = _ensure_default_negocio(session, app_settings.default_negocio_id, app_settings)
     usuario = Usuario(
@@ -623,6 +731,15 @@ def crear_usuario_admin(
             status_code=status.HTTP_409_CONFLICT,
             detail="El nombre de usuario ya existe.",
         )
+    if payload.telefono:
+        existing_tel = session.exec(
+            select(Usuario).where(Usuario.telefono == payload.telefono)
+        ).first()
+        if existing_tel:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Ese número telefónico ya está vinculado a otro usuario.",
+            )
     negocio_id = admin.negocio_id or app_settings.default_negocio_id
     _ensure_default_negocio(session, negocio_id, app_settings)
     usuario = Usuario(
@@ -650,6 +767,7 @@ def crear_usuario_admin(
     response_model=PrepararCobroResponse,
     status_code=status.HTTP_201_CREATED,
     tags=["Órdenes"],
+    dependencies=[Depends(_rate_limit("ordenes_cobrar", limit=40, window_seconds=60))],
 )
 def preparar_cobro_orden(
     payload: PrepararCobroRequest,
@@ -712,7 +830,7 @@ async def confirmar_cobro_orden(
     num_ref: str,
     payload: ConfirmarCobroRequest,
     session: Session = Depends(get_session),
-    _current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
     app_settings: Settings = Depends(get_settings),
 ) -> CobrarResponse:
     """Paso 2 de doble confirmación: valida token temporal y despacha el cobro CoDi ante Pey."""
@@ -722,7 +840,10 @@ async def confirmar_cobro_orden(
             detail="Debes enviar confirmado=true para autorizar el cobro.",
         )
 
-    orden = session.exec(select(Orden).where(Orden.num_ref == num_ref)).first()
+    negocio_id = _user_negocio_id(current_user, app_settings)
+    orden = session.exec(
+        select(Orden).where(Orden.num_ref == num_ref, Orden.negocio_id == negocio_id)
+    ).first()
     if not orden:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Orden no encontrada.")
 
@@ -780,6 +901,15 @@ async def confirmar_cobro_orden(
     orden.pey_transaction_id = pey_result.pey_transaction_id
     orden.qr_data = pey_result.qr_data
     session.add(orden)
+    _record_audit(
+        session,
+        negocio_id=orden.negocio_id,
+        tipo="OPERACION",
+        accion="COBRO_CONFIRMADO_CAJA",
+        referencia=orden.num_ref,
+        detalle=f"Cobro CoDi {orden.canal} por ${orden.monto_mxn:.2f} MXN despachado a Pey.",
+        metadata_json={"canal": orden.canal, "monto_mxn": float(orden.monto_mxn)},
+    )
     session.commit()
     session.refresh(orden)
 
@@ -795,6 +925,8 @@ async def confirmar_cobro_orden(
         estado=orden.estado,
         canal=orden.canal,
         qr_data=pey_result.qr_data,
+        concepto=orden.concepto,
+        expira_en=orden.expira_en,
         mensaje=mensaje,
     )
 
@@ -804,6 +936,7 @@ async def confirmar_cobro_orden(
     response_model=CobrarResponse,
     status_code=status.HTTP_201_CREATED,
     tags=["Órdenes"],
+    dependencies=[Depends(_rate_limit("ordenes_cobrar", limit=40, window_seconds=60))],
 )
 async def cobrar_orden(
     payload: CobrarRequest,
@@ -823,7 +956,7 @@ async def cobrar_orden(
         )
 
     # N1: ignorar negocio_id enviado por el cliente y usar el del usuario autenticado.
-    negocio_id = current_user.negocio_id or app_settings.default_negocio_id
+    negocio_id = _user_negocio_id(current_user, app_settings)
     negocio = _ensure_default_negocio(session, negocio_id, app_settings)
 
     cliente = _get_or_update_cliente(
@@ -832,6 +965,7 @@ async def cobrar_orden(
         nombre_cliente=payload.nombre_cliente,
     )
 
+    exp_secs = payload.expiracion_segundos or app_settings.pey_default_expiration_seconds
     num_ref = _generate_num_ref()
     orden = Orden(
         num_ref=num_ref,
@@ -841,7 +975,7 @@ async def cobrar_orden(
         canal=payload.canal.value,
         concepto=payload.concepto,
         estado=EstadoOrden.PENDING.value,
-        expira_en=utc_now() + timedelta(seconds=app_settings.pey_default_expiration_seconds),
+        expira_en=utc_now() + timedelta(seconds=exp_secs),
     )
     session.add(orden)
     session.commit()
@@ -854,17 +988,44 @@ async def cobrar_orden(
             monto_mxn=orden.monto_mxn,
             concepto=payload.concepto,
             num_ref=orden.num_ref,
+            expiration_seconds=exp_secs,
         )
     except HTTPException:
         # Riesgo #7: marcar FAILED (no EXPIRED) si Pey falla al emitir el cobro.
         orden.estado = EstadoOrden.FAILED.value
         session.add(orden)
+        _record_audit(
+            session,
+            negocio_id=orden.negocio_id,
+            tipo="ERROR",
+            accion="COBRO_FALLIDO",
+            referencia=orden.num_ref,
+            estado="ERROR",
+            detalle=f"Fallo al emitir cobro {orden.canal} por ${orden.monto_mxn:.2f} MXN.",
+            metadata_json={"canal": orden.canal, "monto_mxn": float(orden.monto_mxn)},
+        )
         session.commit()
         raise
 
     orden.pey_transaction_id = pey_result.pey_transaction_id
     orden.qr_data = pey_result.qr_data
     session.add(orden)
+    _record_audit(
+        session,
+        negocio_id=orden.negocio_id,
+        tipo="OPERACION",
+        accion="COBRO_INICIADO",
+        referencia=orden.num_ref,
+        detalle=(
+            f"Cobro CoDi {orden.canal} emitido por ${orden.monto_mxn:.2f} MXN "
+            f"({payload.concepto})."
+        ),
+        metadata_json={
+            "canal": orden.canal,
+            "monto_mxn": float(orden.monto_mxn),
+            "expiracion_segundos": exp_secs,
+        },
+    )
     session.commit()
     session.refresh(orden)
 
@@ -881,6 +1042,8 @@ async def cobrar_orden(
         estado=orden.estado,
         canal=orden.canal,
         qr_data=pey_result.qr_data,
+        concepto=orden.concepto,
+        expira_en=orden.expira_en,
         mensaje=mensaje,
     )
 
@@ -893,12 +1056,15 @@ async def cobrar_orden(
 async def reenviar_orden(
     num_ref: str,
     session: Session = Depends(get_session),
-    _current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
     app_settings: Settings = Depends(get_settings),
 ) -> ReenviarResponse:
     """Reemite ante Pey una orden EXPIRED o FAILED preservando transacciones previas (N3)."""
     _expire_overdue_orders(session)
-    orden = session.exec(select(Orden).where(Orden.num_ref == num_ref)).first()
+    negocio_id = _user_negocio_id(current_user, app_settings)
+    orden = session.exec(
+        select(Orden).where(Orden.num_ref == num_ref, Orden.negocio_id == negocio_id)
+    ).first()
     if not orden:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Orden no encontrada.")
 
@@ -943,8 +1109,25 @@ async def reenviar_orden(
     orden.qr_data = pey_result.qr_data
     orden.expira_en = utc_now() + timedelta(seconds=app_settings.pey_default_expiration_seconds)
     session.add(orden)
+    _record_audit(
+        session,
+        negocio_id=orden.negocio_id,
+        tipo="OPERACION",
+        accion="ORDEN_REEMITIDA",
+        referencia=orden.num_ref,
+        detalle=f"Orden reemitida por ${orden.monto_mxn:.2f} MXN ({orden.canal}).",
+        metadata_json={"nuevo_pey_transaction_id": pey_result.pey_transaction_id},
+    )
     session.commit()
     session.refresh(orden)
+
+    await ws_manager.broadcast_json(
+        {
+            "evento": "ORDEN_REEMITIDA",
+            "data": {"num_ref": orden.num_ref, "estado": orden.estado, "canal": orden.canal},
+        },
+        negocio_id=orden.negocio_id,
+    )
 
     return ReenviarResponse(
         status="reissued",
@@ -953,17 +1136,23 @@ async def reenviar_orden(
         estado=orden.estado,
         canal=orden.canal,
         qr_data=pey_result.qr_data,
+        concepto=orden.concepto,
+        expira_en=orden.expira_en,
     )
 
 
 @app.post("/api/ordenes/{num_ref}/expirar", tags=["Órdenes"])
-def expirar_orden(
+async def expirar_orden(
     num_ref: str,
     session: Session = Depends(get_session),
-    _current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    app_settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:
-    """Marca manualmente una orden PENDING como EXPIRED (útil para expiración en caja)."""
-    orden = session.exec(select(Orden).where(Orden.num_ref == num_ref)).first()
+    """Marca manualmente una orden PENDING como EXPIRED (aislada por negocio_id)."""
+    negocio_id = _user_negocio_id(current_user, app_settings)
+    orden = session.exec(
+        select(Orden).where(Orden.num_ref == num_ref, Orden.negocio_id == negocio_id)
+    ).first()
     if not orden:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Orden no encontrada.")
     if orden.estado != EstadoOrden.PENDING.value:
@@ -973,7 +1162,21 @@ def expirar_orden(
         )
     orden.estado = EstadoOrden.EXPIRED.value
     session.add(orden)
+    _record_audit(
+        session,
+        negocio_id=orden.negocio_id,
+        tipo="OPERACION",
+        accion="ORDEN_EXPIRADA",
+        referencia=orden.num_ref,
+        estado="WARN",
+        detalle=f"Orden marcada manualmente como EXPIRED (${orden.monto_mxn:.2f} MXN).",
+        metadata_json={"canal": orden.canal},
+    )
     session.commit()
+    await ws_manager.broadcast_json(
+        {"evento": "ORDEN_EXPIRADA", "data": {"num_ref": orden.num_ref, "estado": orden.estado}},
+        negocio_id=orden.negocio_id,
+    )
     return {"num_ref": orden.num_ref, "estado": orden.estado}
 
 
@@ -981,13 +1184,16 @@ def expirar_orden(
 def listar_ordenes(
     limit: int = 25,
     session: Session = Depends(get_session),
-    _current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    app_settings: Settings = Depends(get_settings),
 ) -> list[OrdenResumenResponse]:
-    """Lista las órdenes más recientes con JOIN único (sin N+1)."""
+    """Lista las órdenes más recientes del comercio autenticado con JOIN único (sin N+1)."""
     _expire_overdue_orders(session)
+    negocio_id = _user_negocio_id(current_user, app_settings)
     rows = session.exec(
         select(Orden, Cliente)
         .join(Cliente, Orden.cliente_id == Cliente.id)  # type: ignore[arg-type]
+        .where(Orden.negocio_id == negocio_id)
         .order_by(Orden.id.desc())  # type: ignore[union-attr]
         .limit(min(max(limit, 1), 100))
     ).all()
@@ -1001,6 +1207,8 @@ def listar_ordenes(
             canal=orden.canal,
             estado=orden.estado,
             qr_data=orden.qr_data,
+            concepto=orden.concepto,
+            expira_en=orden.expira_en,
             doble_cobro_detectado=orden.doble_cobro_detectado,
             date_paid=orden.date_paid,
             notification_sent=orden.notification_sent,
@@ -1014,14 +1222,16 @@ def listar_ordenes(
 def obtener_orden(
     num_ref: str,
     session: Session = Depends(get_session),
-    _current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    app_settings: Settings = Depends(get_settings),
 ) -> OrdenResumenResponse:
-    """Consulta el estado puntual de una orden por num_ref."""
+    """Consulta el estado puntual de una orden del comercio autenticado por num_ref."""
     _expire_overdue_orders(session)
+    negocio_id = _user_negocio_id(current_user, app_settings)
     row = session.exec(
         select(Orden, Cliente)
         .join(Cliente, Orden.cliente_id == Cliente.id)  # type: ignore[arg-type]
-        .where(Orden.num_ref == num_ref)
+        .where(Orden.num_ref == num_ref, Orden.negocio_id == negocio_id)
     ).first()
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Orden no encontrada.")
@@ -1035,6 +1245,8 @@ def obtener_orden(
         canal=orden.canal,
         estado=orden.estado,
         qr_data=orden.qr_data,
+        concepto=orden.concepto,
+        expira_en=orden.expira_en,
         doble_cobro_detectado=orden.doble_cobro_detectado,
         date_paid=orden.date_paid,
         notification_sent=orden.notification_sent,
@@ -1069,18 +1281,19 @@ def listar_clientes(
     if not clientes:
         return []
 
+    negocio_id = _user_negocio_id(current_user, app_settings)
     cliente_ids = [c.id for c in clientes if c.id is not None]
     cupon_rows = session.exec(
         select(col(RecompensasCanjeadas.cliente_id), func.count())
         .where(
             col(RecompensasCanjeadas.cliente_id).in_(cliente_ids),
+            col(RecompensasCanjeadas.negocio_id) == negocio_id,
             col(RecompensasCanjeadas.canjeado) == False,  # noqa: E712
         )
         .group_by(col(RecompensasCanjeadas.cliente_id))
     ).all()
     cupon_counts = {int(cid): int(cnt) for cid, cnt in cupon_rows}
 
-    negocio_id = current_user.negocio_id or app_settings.default_negocio_id
     resultado: list[ClienteResumenResponse] = []
     for c in clientes:
         saldo = get_or_create_cliente_saldo(session, c, negocio_id)
@@ -1202,14 +1415,21 @@ def obtener_expediente_cliente(
         meta_mxn = 500.0
     visitas_restantes = max(0, visitas_meta - saldo.visitas_acumuladas)
 
-    cupones = session.exec(
+    now_utc = utc_now()
+    cupones_todos = session.exec(
         select(RecompensasCanjeadas)
         .where(
             RecompensasCanjeadas.cliente_id == cliente.id,
-            RecompensasCanjeadas.canjeado == False,  # noqa: E712
+            RecompensasCanjeadas.negocio_id == negocio.id,
         )
         .order_by(RecompensasCanjeadas.id.desc())  # type: ignore[union-attr]
+        .limit(25)
     ).all()
+    cupones = [
+        c
+        for c in cupones_todos
+        if not c.canjeado and (c.expira_en is None or _as_utc(c.expira_en) > now_utc)
+    ]
 
     ordenes_pagadas = session.exec(
         select(Orden)
@@ -1263,8 +1483,22 @@ def obtener_expediente_cliente(
                 codigo_cupon=c.codigo_cupon,
                 descripcion=c.descripcion,
                 canjeado=c.canjeado,
+                expira_en=c.expira_en,
+                canjeado_en=c.canjeado_en,
+                creado_en=c.creado_en,
             )
             for c in cupones
+        ],
+        cupones_historial=[
+            CuponActivoResponse(
+                codigo_cupon=c.codigo_cupon,
+                descripcion=c.descripcion,
+                canjeado=c.canjeado,
+                expira_en=c.expira_en,
+                canjeado_en=c.canjeado_en,
+                creado_en=c.creado_en,
+            )
+            for c in cupones_todos
         ],
         historial_reciente=historial,
     )
@@ -1305,17 +1539,30 @@ def actualizar_config_negocio(
     app_settings: Settings = Depends(get_settings),
 ) -> NegocioConfigResponse:
     """Actualiza el programa de lealtad respetando el bloqueo mínimo de 1 mes y máximo de 1 año."""
-    negocio_id = current_user.negocio_id or app_settings.default_negocio_id
+    negocio_id = _user_negocio_id(current_user, app_settings)
     negocio = _ensure_default_negocio(session, negocio_id, app_settings)
 
-    programa_cambia = (
-        negocio.modo_lealtad != payload.modo_lealtad.value
-        or negocio.regla_json != payload.regla_json
+    old_rule = negocio.regla_json if isinstance(negocio.regla_json, dict) else {}
+    _core_keys = (
+        "visitas_meta",
+        "monto_minimo_ticket",
+        "porcentaje_cashback",
+        "meta_mxn",
+        "umbral_plata",
+        "umbral_oro",
     )
+    core_rule_changes = negocio.modo_lealtad != payload.modo_lealtad.value or any(
+        old_rule.get(k) != payload.regla_json.get(k) for k in _core_keys
+    )
+    is_prod_env = app_settings.app_env.strip().lower() in {"production", "prod", "staging"}
 
     now = utc_now()
-    if programa_cambia:
-        if negocio.bloqueado_hasta is not None and now < _as_utc(negocio.bloqueado_hasta):
+    if core_rule_changes:
+        if (
+            is_prod_env
+            and negocio.bloqueado_hasta is not None
+            and now < _as_utc(negocio.bloqueado_hasta)
+        ):
             until_iso = _as_utc(negocio.bloqueado_hasta).isoformat().replace("+00:00", "Z")
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -1330,6 +1577,9 @@ def actualizar_config_negocio(
         negocio.periodo_bloqueo_dias = payload.periodo_bloqueo_dias
         negocio.ultimo_cambio_programa_en = now
         negocio.bloqueado_hasta = now + timedelta(days=payload.periodo_bloqueo_dias)
+    else:
+        negocio.regla_json = payload.regla_json
+        negocio.periodo_bloqueo_dias = payload.periodo_bloqueo_dias
 
     negocio.activo = payload.activo
     if payload.nombre_negocio is not None:
@@ -1346,6 +1596,15 @@ def actualizar_config_negocio(
         negocio.logo_url = payload.logo_url
 
     session.add(negocio)
+    _record_audit(
+        session,
+        negocio_id=negocio.id,  # type: ignore[arg-type]
+        tipo="CONFIGURACION",
+        accion="CONFIG_ACTUALIZADA",
+        referencia=negocio.modo_lealtad,
+        detalle=f"Regla de lealtad actualizada a {negocio.modo_lealtad} (activo={negocio.activo}).",
+        metadata_json={"modo_lealtad": negocio.modo_lealtad, "activo": negocio.activo},
+    )
     session.commit()
     session.refresh(negocio)
     return _negocio_to_response(negocio)
@@ -1398,7 +1657,10 @@ def crear_producto(
     _ensure_default_negocio(session, negocio_id, app_settings)
 
     existing = session.exec(
-        select(ProductoServicio).where(ProductoServicio.codigo == payload.codigo)
+        select(ProductoServicio).where(
+            ProductoServicio.codigo == payload.codigo,
+            ProductoServicio.negocio_id == negocio_id,
+        )
     ).first()
     if existing:
         raise HTTPException(
@@ -1433,10 +1695,17 @@ def actualizar_producto(
     codigo: str,
     payload: ProductoUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: Usuario = Depends(require_roles(RolUsuario.ADMIN)),
+    admin: Usuario = Depends(require_roles(RolUsuario.ADMIN)),
+    app_settings: Settings = Depends(get_settings),
 ) -> ProductoCatalogo:
-    """Actualiza un producto o servicio del catálogo SQL (solo ADMIN)."""
-    prod = session.exec(select(ProductoServicio).where(ProductoServicio.codigo == codigo)).first()
+    """Actualiza un producto o servicio del catálogo SQL (solo ADMIN, aislado por comercio)."""
+    negocio_id = _user_negocio_id(admin, app_settings)
+    prod = session.exec(
+        select(ProductoServicio).where(
+            ProductoServicio.codigo == codigo,
+            ProductoServicio.negocio_id == negocio_id,
+        )
+    ).first()
     if not prod:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Producto no encontrado.")
 
@@ -1468,10 +1737,17 @@ def actualizar_producto(
 def desactivar_producto(
     codigo: str,
     session: Session = Depends(get_session),
-    _admin: Usuario = Depends(require_roles(RolUsuario.ADMIN)),
+    admin: Usuario = Depends(require_roles(RolUsuario.ADMIN)),
+    app_settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:
-    """Desactiva un producto o servicio del catálogo SQL (solo ADMIN)."""
-    prod = session.exec(select(ProductoServicio).where(ProductoServicio.codigo == codigo)).first()
+    """Desactiva un producto o servicio del catálogo SQL (solo ADMIN, aislado por comercio)."""
+    negocio_id = _user_negocio_id(admin, app_settings)
+    prod = session.exec(
+        select(ProductoServicio).where(
+            ProductoServicio.codigo == codigo,
+            ProductoServicio.negocio_id == negocio_id,
+        )
+    ).first()
     if not prod:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Producto no encontrado.")
     prod.activo = False
@@ -1485,8 +1761,10 @@ def desactivar_producto(
 # ---------------------------------------------------------------------------
 
 
-def _redeem_coupon_atomic(session: Session, raw_code: str) -> CanjearCuponResponse:
-    """Canjea un cupón en una única sentencia SQL UPDATE atómica (evita race condition B13)."""
+def _redeem_coupon_atomic(
+    session: Session, raw_code: str, negocio_id: int
+) -> CanjearCuponResponse:
+    """Canjea un cupón del comercio en un SQL UPDATE atómico validando vigencia."""
     normalized_code = raw_code.strip().upper()
     if not normalized_code:
         raise HTTPException(
@@ -1494,13 +1772,17 @@ def _redeem_coupon_atomic(session: Session, raw_code: str) -> CanjearCuponRespon
             detail="El código de cupón no puede estar vacío.",
         )
 
+    now = utc_now()
     stmt = (
         update(RecompensasCanjeadas)
         .where(
             col(RecompensasCanjeadas.codigo_cupon) == normalized_code,
+            col(RecompensasCanjeadas.negocio_id) == negocio_id,
             col(RecompensasCanjeadas.canjeado) == False,  # noqa: E712
+            (col(RecompensasCanjeadas.expira_en).is_(None))
+            | (col(RecompensasCanjeadas.expira_en) > now),
         )
-        .values(canjeado=True)
+        .values(canjeado=True, canjeado_en=now)
     )
     result = session.execute(stmt)
     session.commit()
@@ -1508,7 +1790,8 @@ def _redeem_coupon_atomic(session: Session, raw_code: str) -> CanjearCuponRespon
     if int(getattr(result, "rowcount", 0) or 0) == 0:
         cupon_existente = session.exec(
             select(RecompensasCanjeadas).where(
-                RecompensasCanjeadas.codigo_cupon == normalized_code
+                RecompensasCanjeadas.codigo_cupon == normalized_code,
+                RecompensasCanjeadas.negocio_id == negocio_id,
             )
         ).first()
         if not cupon_existente:
@@ -1516,15 +1799,32 @@ def _redeem_coupon_atomic(session: Session, raw_code: str) -> CanjearCuponRespon
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Cupón no encontrado.",
             )
+        if cupon_existente.canjeado:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Este cupón ya fue canjeado anteriormente.",
+            )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Este cupón ya fue canjeado anteriormente.",
+            detail="Este cupón ha expirado y ya no puede canjearse.",
         )
 
     cupon = session.exec(
-        select(RecompensasCanjeadas).where(RecompensasCanjeadas.codigo_cupon == normalized_code)
+        select(RecompensasCanjeadas).where(
+            RecompensasCanjeadas.codigo_cupon == normalized_code,
+            RecompensasCanjeadas.negocio_id == negocio_id,
+        )
     ).first()
     assert cupon is not None
+    _record_audit(
+        session,
+        negocio_id=negocio_id,
+        tipo="RECOMPENSA",
+        accion="CUPON_CANJEADO",
+        referencia=cupon.codigo_cupon,
+        detalle=f"Cupón {cupon.codigo_cupon} canjeado en mostrador ({cupon.descripcion}).",
+    )
+    session.commit()
     return CanjearCuponResponse(
         status="redeemed",
         codigo_cupon=cupon.codigo_cupon,
@@ -1541,14 +1841,19 @@ def _redeem_coupon_atomic(session: Session, raw_code: str) -> CanjearCuponRespon
 def consultar_cupon(
     codigo_cupon: str,
     session: Session = Depends(get_session),
-    _current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    app_settings: Settings = Depends(get_settings),
 ) -> CuponDetalleResponse:
-    """Consulta la validez de un cupón por código antes de canjearlo en caja."""
+    """Consulta la validez de un cupón del comercio por código antes de canjearlo en caja."""
     normalized_code = codigo_cupon.strip().upper()
+    negocio_id = _user_negocio_id(current_user, app_settings)
     row = session.exec(
         select(RecompensasCanjeadas, Cliente)
         .join(Cliente, RecompensasCanjeadas.cliente_id == Cliente.id)  # type: ignore[arg-type]
-        .where(RecompensasCanjeadas.codigo_cupon == normalized_code)
+        .where(
+            RecompensasCanjeadas.codigo_cupon == normalized_code,
+            RecompensasCanjeadas.negocio_id == negocio_id,
+        )
     ).first()
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cupón no encontrado.")
@@ -1571,11 +1876,14 @@ def consultar_cupon(
 def canjear_cupon_por_codigo(
     payload: CanjearCuponCodigoRequest,
     session: Session = Depends(get_session),
-    _current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    app_settings: Settings = Depends(get_settings),
 ) -> CanjearCuponResponse:
     """Valida y canjea atómicamente un cupón enviando el código en el cuerpo JSON."""
     assert payload.codigo_cupon is not None
-    return _redeem_coupon_atomic(session, payload.codigo_cupon)
+    return _redeem_coupon_atomic(
+        session, payload.codigo_cupon, _user_negocio_id(current_user, app_settings)
+    )
 
 
 @app.post(
@@ -1586,10 +1894,13 @@ def canjear_cupon_por_codigo(
 def canjear_cupon(
     codigo_cupon: str,
     session: Session = Depends(get_session),
-    _current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    app_settings: Settings = Depends(get_settings),
 ) -> CanjearCuponResponse:
     """Valida y marca como canjeado atómicamente un cupón en mostrador."""
-    return _redeem_coupon_atomic(session, codigo_cupon)
+    return _redeem_coupon_atomic(
+        session, codigo_cupon, _user_negocio_id(current_user, app_settings)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1971,23 +2282,32 @@ def emitir_recompensa_afiliada(
         )
 
     costo = Decimal(str(recompensa.puntos_costo)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    saldo_actual = Decimal(str(saldo.puntos_saldo)).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-    if saldo_actual < costo:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Saldo de puntos insuficiente (requerido: {costo:.2f}, "
-                f"disponible: {saldo_actual:.2f})."
-            ),
+    if costo > Decimal("0.00"):
+        deduct_stmt = (
+            update(ClienteNegocioSaldo)
+            .where(
+                col(ClienteNegocioSaldo.id) == saldo.id,
+                col(ClienteNegocioSaldo.puntos_saldo) >= costo,
+            )
+            .values(
+                puntos_saldo=col(ClienteNegocioSaldo.puntos_saldo) - costo,
+                actualizado_en=utc_now(),
+            )
         )
+        deduct_res = session.execute(deduct_stmt)
+        if int(getattr(deduct_res, "rowcount", 0) or 0) == 0:
+            session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Saldo de puntos insuficiente (requerido: {costo:.2f}, "
+                    f"disponible: {float(saldo.puntos_saldo):.2f})."
+                ),
+            )
+        session.flush()
+        session.refresh(saldo)
 
-    nuevo_saldo = (saldo_actual - costo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    saldo.puntos_saldo = nuevo_saldo
-    saldo.actualizado_en = utc_now()
-    session.add(saldo)
-
+    nuevo_saldo = Decimal(str(saldo.puntos_saldo)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if negocio_id == app_settings.default_negocio_id:
         cliente.puntos_saldo = nuevo_saldo
         session.add(cliente)
@@ -2017,8 +2337,70 @@ def emitir_recompensa_afiliada(
 
 
 # ---------------------------------------------------------------------------
+# Auditoría Técnica Persistente (P-11)
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/auditoria", response_model=list[AuditEventResponse], tags=["Auditoría"])
+def listar_auditoria(
+    tipo: str = "ALL",
+    estado: str = "ALL",
+    q: str = "",
+    limit: int = Query(default=100, ge=1, le=200),
+    session: Session = Depends(get_session),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    app_settings: Settings = Depends(get_settings),
+) -> list[AuditEventResponse]:
+    """Retorna registros persistentes y sanitizados de auditoría aislados por comercio."""
+    negocio_id = _user_negocio_id(current_user, app_settings)
+    rows = session.exec(
+        select(AuditEvent)
+        .where(AuditEvent.negocio_id == negocio_id)
+        .order_by(AuditEvent.id.desc())  # type: ignore[union-attr]
+        .limit(limit)
+    ).all()
+    tipo_f = tipo.strip().upper()
+    estado_f = estado.strip().upper()
+    query = q.strip().lower()
+    result: list[AuditEventResponse] = []
+    for ev in rows:
+        if tipo_f != "ALL" and ev.tipo.upper() != tipo_f:
+            continue
+        if estado_f != "ALL" and ev.estado.upper() != estado_f:
+            continue
+        if query:
+            haystack = f"{ev.accion} {ev.referencia or ''} {ev.detalle}".lower()
+            if query not in haystack:
+                continue
+        result.append(
+            AuditEventResponse(
+                id=ev.id,  # type: ignore[arg-type]
+                tipo=ev.tipo,
+                accion=ev.accion,
+                referencia=ev.referencia,
+                estado=ev.estado,
+                detalle=ev.detalle,
+                metadata_json=ev.metadata_json,
+                creado_en=ev.creado_en,
+            )
+        )
+    return result
+
+
+# ---------------------------------------------------------------------------
 # Desarrollo Local y Simulación (B5: deshabilitado fuera de local + requiere login)
 # ---------------------------------------------------------------------------
+
+
+_STATIC_DIR = Path(__file__).parent / "static"
+if (_STATIC_DIR / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(_STATIC_DIR / "assets")), name="assets")
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def frontend_root() -> HTMLResponse:
+    """Sirve la aplicación web principal PeyPoints."""
+    return HTMLResponse(content=(_STATIC_DIR / "index.html").read_text(encoding="utf-8"))
 
 
 @app.get("/dev-console", response_class=HTMLResponse, tags=["Dev"])
@@ -2037,7 +2419,7 @@ def dev_console(app_settings: Settings = Depends(get_settings)) -> HTMLResponse:
 async def simular_pago_codi(
     num_ref: str,
     session: Session = Depends(get_session),
-    _current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
+    current_user: Usuario = Depends(require_roles(RolUsuario.ADMIN, RolUsuario.CAJERO)),
     app_settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
     """Simula un webhook firmado Standard Webhooks de Pey solo en entorno local/mock."""
@@ -2047,7 +2429,10 @@ async def simular_pago_codi(
             detail="La simulación de pagos está deshabilitada en este entorno.",
         )
 
-    orden = session.exec(select(Orden).where(Orden.num_ref == num_ref)).first()
+    negocio_id = _user_negocio_id(current_user, app_settings)
+    orden = session.exec(
+        select(Orden).where(Orden.num_ref == num_ref, Orden.negocio_id == negocio_id)
+    ).first()
     if not orden:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Orden no encontrada.")
     if orden.estado in {
@@ -2114,7 +2499,8 @@ async def websocket_tablero(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await ws_manager.connect(websocket)
+    user_negocio_id = _user_negocio_id(user, app_settings)
+    await ws_manager.connect(websocket, negocio_id=user_negocio_id)
     try:
         await ws_manager.send_personal_json(
             websocket,

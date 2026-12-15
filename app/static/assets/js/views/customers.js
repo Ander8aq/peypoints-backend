@@ -396,6 +396,58 @@
         `
               : ""
       }
+      ${
+        (state.empresasAfiliadas || []).length || PeyAPI.getAuthUser?.()?.rol === "ADMIN"
+          ? `
+        <section class="card card--elevated" style="margin-top:18px;">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Alianzas y Recompensas Afiliadas (CRM)</h3>
+              <p class="card-subtitle">Emite cupones de empresas afiliadas para el cliente seleccionado según su nivel VIP y puntos.</p>
+            </div>
+            ${
+              PeyAPI.getAuthUser?.()?.rol === "ADMIN"
+                ? `<button type="button" class="btn btn-secondary btn-sm" id="btnAddAffiliate">+ Nueva alianza</button>`
+                : ""
+            }
+          </div>
+          ${
+            (state.empresasAfiliadas || []).length
+              ? `<div class="grid grid-3" style="gap:12px;">
+                  ${(state.empresasAfiliadas || [])
+                    .map(
+                      (emp) => `
+                    <div class="card card--obsidian" style="padding:14px;display:flex;flex-direction:column;gap:8px;">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                        <strong style="color:var(--text-primary);font-size:14px;">${PeyUI.escapeHtml(emp.nombre)}</strong>
+                        ${emp.giro ? `<span class="badge badge-neutral">${PeyUI.escapeHtml(emp.giro)}</span>` : ""}
+                      </div>
+                      <p style="font-size:12px;color:var(--text-muted);margin:0;">${PeyUI.escapeHtml(emp.descripcion)}</p>
+                      ${
+                        (emp.recompensas || []).length
+                          ? (emp.recompensas || [])
+                              .map(
+                                (rec) => `
+                              <div style="border-top:1px solid var(--border-subtle);padding-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                                <div>
+                                  <div style="font-size:12.5px;font-weight:600;color:var(--text-primary);">${PeyUI.escapeHtml(rec.titulo)}</div>
+                                  <div style="font-size:11px;color:var(--text-muted);">Min. ${PeyUI.escapeHtml(rec.nivel_minimo)} · ${Number(rec.puntos_costo || 0).toFixed(0)} pts</div>
+                                </div>
+                                <button type="button" class="btn btn-primary btn-sm" data-emit-affiliate="${rec.id}" ${!state.selectedPhone ? "disabled" : ""}>Emitir</button>
+                              </div>`
+                              )
+                              .join("")
+                          : `<div style="font-size:11.5px;color:var(--text-muted);">Sin recompensas registradas</div>`
+                      }
+                    </div>`
+                    )
+                    .join("")}
+                </div>`
+              : `<p style="font-size:13px;color:var(--text-muted);margin:0;">Aún no hay empresas afiliadas activas.</p>`
+          }
+        </section>`
+          : ""
+      }
     `;
 
     const bindDirectorySelection = () => {
@@ -456,6 +508,66 @@
 
     container.querySelector("#btnOpenWalletForClient")?.addEventListener("click", () => {
       global.PeyApp.navigate("wallet");
+    });
+
+    container.querySelectorAll("[data-emit-affiliate]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!state.selectedPhone) return;
+        try {
+          const res = await PeyAPI.emitirRecompensaAfiliada(btn.dataset.emitAffiliate, state.selectedPhone);
+          PeyUI.showToast({
+            title: "Cupón afiliado emitido",
+            message: `${res.codigo_cupon} (${res.empresa_nombre})`,
+            type: "success",
+          });
+          await global.PeyApp.loadClient(state.selectedPhone);
+          await global.PeyApp.refreshClientes();
+        } catch (err) {
+          PeyUI.showToast({ title: "No se pudo emitir", message: err.message, type: "error" });
+        }
+      });
+    });
+
+    container.querySelector("#btnAddAffiliate")?.addEventListener("click", () => {
+      const modal = PeyUI.openModal({
+        title: "Registrar empresa afiliada y recompensa",
+        bodyHtml: `
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="field"><label class="field-label">Nombre empresa</label><input id="afNombre" class="input" placeholder="Ej. Panadería Sol" /></div>
+            <div class="field"><label class="field-label">Descripción</label><input id="afDesc" class="input" placeholder="Descuentos exclusivos para clientes PeyPoints" /></div>
+            <div class="field"><label class="field-label">Título recompensa</label><input id="afRecTitulo" class="input" placeholder="Ej. 15% de descuento" /></div>
+            <div class="grid grid-2" style="gap:8px;">
+              <div class="field"><label class="field-label">Nivel mínimo</label><select id="afNivel" class="select"><option value="BRONCE">BRONCE</option><option value="PLATA">PLATA</option><option value="ORO">ORO</option></select></div>
+              <div class="field"><label class="field-label">Costo en puntos</label><input id="afCosto" class="input" type="number" min="0" step="1" value="10" /></div>
+            </div>
+          </div>`,
+        footerHtml: `<button type="button" class="btn btn-secondary" id="afCancel">Cancelar</button><button type="button" class="btn btn-primary" id="afSave">Guardar alianza</button>`,
+      });
+      modal.root.querySelector("#afCancel").addEventListener("click", () => modal.close());
+      modal.root.querySelector("#afSave").addEventListener("click", async () => {
+        try {
+          const emp = await PeyAPI.createEmpresaAfiliada({
+            nombre: modal.root.querySelector("#afNombre").value.trim(),
+            descripcion: modal.root.querySelector("#afDesc").value.trim(),
+          });
+          const recTitulo = modal.root.querySelector("#afRecTitulo").value.trim();
+          if (recTitulo) {
+            await PeyAPI.createRecompensaAfiliada({
+              empresa_id: emp.id,
+              titulo: recTitulo,
+              descripcion: recTitulo,
+              nivel_minimo: modal.root.querySelector("#afNivel").value,
+              puntos_costo: Number(modal.root.querySelector("#afCosto").value || 0),
+            });
+          }
+          modal.close();
+          state.empresasAfiliadas = await PeyAPI.getEmpresasAfiliadas().catch(() => []);
+          PeyState.notify("affiliates-updated");
+          PeyUI.showToast({ title: "Alianza creada", message: emp.nombre, type: "success" });
+        } catch (err) {
+          PeyUI.showToast({ title: "Error al crear alianza", message: err.message, type: "error" });
+        }
+      });
     });
 
     container.querySelectorAll("[data-redeem-coupon]").forEach((btn) => {

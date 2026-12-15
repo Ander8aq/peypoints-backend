@@ -38,6 +38,9 @@ def _is_placeholder_secret(value: str) -> bool:
     return any(marker in lowered for marker in markers)
 
 
+_DEFAULT_SEED_PASSWORDS = frozenset({"AdminPey2026!", "CajeroPey2026!"})
+
+
 class Settings(BaseSettings):
     """Configuración centralizada de la aplicación vía variables de entorno."""
 
@@ -92,6 +95,18 @@ class Settings(BaseSettings):
                 self.pey_mode,
             )
             self.allow_dev_simulation = False
+
+        # P-01: prohibir contraseñas semilla por defecto o débiles en producción.
+        if is_prod_env:
+            for field_name, pwd in (
+                ("SEED_ADMIN_PASSWORD", self.seed_admin_password),
+                ("SEED_CAJERO_PASSWORD", self.seed_cajero_password),
+            ):
+                if pwd in _DEFAULT_SEED_PASSWORDS or len(pwd) < 10 or _is_placeholder_secret(pwd):
+                    raise ValueError(
+                        f"{field_name} debe definirse con una contraseña segura "
+                        "(mínimo 10 caracteres, distinta a la de ejemplo) en producción."
+                    )
 
         # B12: fallar al arrancar en test/live si falta API key real.
         if is_real_pey:

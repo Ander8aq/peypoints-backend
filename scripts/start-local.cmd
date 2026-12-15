@@ -22,4 +22,5 @@ echo ==============================================================
 echo   Presiona Ctrl + C para detener el servidor.
 echo.
 
+".venv\Scripts\python.exe" seed.py
 ".venv\Scripts\python.exe" -m uvicorn app.main:app --reload --host 0.0.0.0 --port %PORT%

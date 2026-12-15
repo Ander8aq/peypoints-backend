@@ -102,12 +102,73 @@
               <button type="button" class="btn btn-primary" id="btnAuthLogin">
                 ${PeyIcons.icon("shield-check", 15)} Iniciar sesión
               </button>
-              <button type="button" class="btn btn-secondary" id="btnAuthRefresh">
-                ${PeyIcons.icon("refresh", 15)} Renovar token
+              <button type="button" class="btn btn-secondary" id="btnAuthLogout">
+                Cerrar sesión
               </button>
             </div>
           </div>
         </section>
+
+        ${
+          authUser?.rol === "ADMIN"
+            ? `
+        <section class="card card--elevated span-6">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Catálogo de Productos y Servicios</h3>
+              <p class="card-subtitle">Administra el catálogo SQL usado en la terminal POS.</p>
+            </div>
+            <span class="badge badge-turquoise">${(state.productos || []).length} activo(s)</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;max-height:200px;overflow-y:auto;">
+            ${(state.productos || [])
+              .map(
+                (p) => `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border-subtle);border-radius:10px;">
+                <div>
+                  <strong style="color:var(--text-primary);font-size:13px;">${PeyUI.escapeHtml(p.nombre)}</strong>
+                  <div class="mono" style="font-size:11px;color:var(--text-muted);">${PeyUI.escapeHtml(p.id)} · ${PeyUI.formatMXN(p.precio_mxn)}</div>
+                </div>
+                <button type="button" class="btn btn-tertiary btn-sm" data-del-prod="${PeyUI.escapeHtml(p.id)}">Desactivar</button>
+              </div>`
+              )
+              .join("")}
+          </div>
+          <div class="grid grid-2" style="gap:8px;margin-bottom:10px;">
+            <input id="newProdCodigo" class="input mono" placeholder="Código (ej. prod-mocha)" />
+            <input id="newProdNombre" class="input" placeholder="Nombre del producto" />
+            <input id="newProdPrecio" class="input" type="number" step="0.01" min="0.01" placeholder="Precio MXN" />
+            <input id="newProdDesc" class="input" placeholder="Descripción breve" />
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnCreateProd">+ Agregar producto</button>
+        </section>
+
+        <section class="card card--obsidian span-6">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Usuarios y Cajeros (RBAC)</h3>
+              <p class="card-subtitle">Crea cuentas ADMIN, CAJERO o CLIENTE (con vinculación verificada de teléfono).</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnLoadUsers">Cargar lista</button>
+          </div>
+          <div id="settingsUsersList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px;font-size:12.5px;color:var(--text-muted);">
+            Pulsa "Cargar lista" para consultar los usuarios registrados.
+          </div>
+          <div class="grid grid-2" style="gap:8px;margin-bottom:10px;">
+            <input id="newUsrUsername" class="input" placeholder="usuario" />
+            <input id="newUsrNombre" class="input" placeholder="Nombre completo" />
+            <input id="newUsrPass" class="input" type="password" placeholder="Contraseña (mín. 8)" />
+            <select id="newUsrRol" class="select">
+              <option value="CAJERO">CAJERO</option>
+              <option value="CLIENTE">CLIENTE</option>
+              <option value="ADMIN">ADMIN</option>
+            </select>
+            <input id="newUsrTel" class="input mono" placeholder="Teléfono 10 dígitos (opcional)" style="grid-column:span 2;" />
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnCreateUser">+ Crear usuario</button>
+        </section>`
+            : ""
+        }
       </div>
     `;
 
@@ -144,10 +205,74 @@
       }
     });
 
-    container.querySelector("#btnAuthRefresh")?.addEventListener("click", async () => {
-      await PeyAPI.ensureAuthenticated(true);
-      await global.PeyApp.bootstrap();
-      PeyUI.showToast({ title: "Token renovado", message: "Sesión JWT actualizada.", type: "info" });
+    container.querySelector("#btnAuthLogout")?.addEventListener("click", () => {
+      PeyAPI.logout();
+    });
+
+    container.querySelectorAll("[data-del-prod]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await PeyAPI.deleteProducto(btn.dataset.delProd);
+          state.productos = await PeyAPI.getProductos();
+          PeyState.notify("products-updated");
+          PeyUI.showToast({ title: "Producto desactivado", message: btn.dataset.delProd, type: "info" });
+        } catch (err) {
+          PeyUI.showToast({ title: "Error", message: err.message, type: "error" });
+        }
+      });
+    });
+
+    container.querySelector("#btnCreateProd")?.addEventListener("click", async () => {
+      try {
+        await PeyAPI.createProducto({
+          codigo: container.querySelector("#newProdCodigo").value.trim(),
+          nombre: container.querySelector("#newProdNombre").value.trim(),
+          precio_mxn: Number(container.querySelector("#newProdPrecio").value),
+          descripcion: container.querySelector("#newProdDesc").value.trim(),
+          tipo: "PRODUCTO",
+        });
+        state.productos = await PeyAPI.getProductos();
+        PeyState.notify("products-updated");
+        PeyUI.showToast({ title: "Producto agregado", message: "Catálogo actualizado.", type: "success" });
+      } catch (err) {
+        PeyUI.showToast({ title: "Error al crear producto", message: err.message, type: "error" });
+      }
+    });
+
+    container.querySelector("#btnLoadUsers")?.addEventListener("click", async () => {
+      const box = container.querySelector("#settingsUsersList");
+      if (!box) return;
+      try {
+        const list = await PeyAPI.getUsuarios();
+        box.innerHTML = list
+          .map(
+            (u) =>
+              `<div style="display:flex;justify-content:space-between;padding:6px 8px;border:1px solid var(--border-subtle);border-radius:8px;">
+                <span><strong style="color:var(--text-primary);">${PeyUI.escapeHtml(u.username)}</strong> (${PeyUI.escapeHtml(u.nombre)})</span>
+                <span class="badge badge-neutral">${PeyUI.escapeHtml(u.rol)}</span>
+              </div>`
+          )
+          .join("");
+      } catch (err) {
+        PeyUI.showToast({ title: "Error", message: err.message, type: "error" });
+      }
+    });
+
+    container.querySelector("#btnCreateUser")?.addEventListener("click", async () => {
+      try {
+        const tel = container.querySelector("#newUsrTel").value.trim();
+        await PeyAPI.createUsuario({
+          username: container.querySelector("#newUsrUsername").value.trim(),
+          nombre: container.querySelector("#newUsrNombre").value.trim(),
+          password: container.querySelector("#newUsrPass").value,
+          rol: container.querySelector("#newUsrRol").value,
+          telefono: tel || null,
+        });
+        PeyUI.showToast({ title: "Usuario creado", message: "Cuenta registrada correctamente.", type: "success" });
+        container.querySelector("#btnLoadUsers")?.click();
+      } catch (err) {
+        PeyUI.showToast({ title: "Error al crear usuario", message: err.message, type: "error" });
+      }
     });
   }
 

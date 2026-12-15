@@ -43,14 +43,25 @@ def _is_valid_mexican_nir(phone: str) -> tuple[bool, int]:
 
 
 def validate_mexican_phone(value: Any) -> str:
-    """Valida teléfono celular/fijo mexicano de exactamente 10 dígitos numéricos sin símbolos."""
+    """Valida teléfono celular/fijo mexicano de 10 dígitos (normaliza prefijo puro 52/521)."""
     if not isinstance(value, str):
         raise ValueError("El teléfono debe ser una cadena de 10 dígitos numéricos.")
 
-    if not re.fullmatch(r"[0-9]{10}", value):
+    if not re.fullmatch(r"[0-9]+", value):
         raise ValueError(
             "El teléfono debe contener únicamente 10 dígitos numéricos "
             "(sin símbolos como +, espacios ni letras)."
+        )
+
+    if len(value) == 13 and value.startswith("521"):
+        value = value[3:]
+    elif len(value) == 12 and value.startswith("52"):
+        value = value[2:]
+
+    if len(value) != 10:
+        raise ValueError(
+            "El teléfono debe contener exactamente 10 dígitos numéricos "
+            "(o 12/13 dígitos con prefijo 52/521 sin símbolos)."
         )
 
     is_valid_nir, nir_len = _is_valid_mexican_nir(value)
@@ -187,4 +198,26 @@ def validate_safe_text(
     if max_words is not None and len(cleaned.split()) > max_words:
         raise ValueError(f"{field_name} no debe exceder {max_words} palabras.")
 
+    return cleaned
+
+
+def validate_safe_logo_url(value: Any) -> str | None:
+    """Valida que logo_url use únicamente https:// (o http://localhost en desarrollo)."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("logo_url debe ser una cadena de texto válida.")
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 255:
+        raise ValueError("logo_url no debe exceder 255 caracteres.")
+    if any(ch in cleaned for ch in (" ", "\t", "\n", "\r", "<", ">", '"', "'")):
+        raise ValueError("logo_url contiene caracteres no permitidos.")
+    lower = cleaned.lower()
+    allowed_prefixes = ("https://", "http://localhost", "http://127.0.0.1")
+    if not lower.startswith(allowed_prefixes):
+        raise ValueError(
+            "logo_url debe iniciar con https:// (o http://localhost en entorno local)."
+        )
     return cleaned

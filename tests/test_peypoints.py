@@ -18,7 +18,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.auth import hash_password
 from app.config import COMPROMISED_PUBLIC_WEBHOOK_SECRET, Settings, get_settings
 from app.database import get_session
-from app.main import app, pey_client
+from app.main import app, pey_client, rate_limiter
 from app.models import (
     Cliente,
     ClienteNegocioSaldo,
@@ -87,6 +87,8 @@ def session_fixture() -> Generator[Session, None, None]:
 
 @pytest.fixture(name="client")
 def client_fixture(session: Session) -> Generator[TestClient, None, None]:
+    rate_limiter.reset()
+
     def get_session_override() -> Generator[Session, None, None]:
         yield session
 
@@ -222,7 +224,17 @@ def test_b2_b5_b12_config_segura_y_sin_fallback_mock() -> None:
             jwt_secret_key="b" * 40,
         )
 
-    # En producción con secretos válidos, allow_dev_simulation=True se apaga automáticamente
+    # P-01: en producción, contraseñas semilla por defecto son rechazadas
+    with pytest.raises(ValueError):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            app_env="production",
+            pey_mode="mock",
+            pey_webhook_secret="whsec_c2VjcmV0b19yZWFsX3BhcmFfcHJ1ZWJhc18yMDI2MTIzNA==",
+            jwt_secret_key="c" * 40,
+        )
+
+    # En producción con secretos y contraseñas válidos, allow_dev_simulation=True se apaga
     cfg_prod = Settings(
         _env_file=None,  # type: ignore[call-arg]
         app_env="production",
@@ -230,6 +242,8 @@ def test_b2_b5_b12_config_segura_y_sin_fallback_mock() -> None:
         allow_dev_simulation=True,
         pey_webhook_secret="whsec_c2VjcmV0b19yZWFsX3BhcmFfcHJ1ZWJhc18yMDI2MTIzNA==",
         jwt_secret_key="c" * 40,
+        seed_admin_password="ProdAdminSecure2026!",
+        seed_cajero_password="ProdCajeroSecure2026!",
     )
     assert cfg_prod.allow_dev_simulation is False
 
@@ -402,8 +416,10 @@ def test_b3_b4_n3_b7_webhooks_monto_doble_cobro_y_ws_sanitizado(
 
         # Expirar y reenviar orden (N3)
         assert client.post(f"/api/ordenes/{num_ref}/expirar", headers=headers).status_code == 200
+        assert ws.receive_json()["evento"] == "ORDEN_EXPIRADA"
         reissued = client.post(f"/api/ordenes/{num_ref}/reenviar", headers=headers)
         assert reissued.status_code == 200
+        assert ws.receive_json()["evento"] == "ORDEN_REEMITIDA"
         new_tx = reissued.json()["nuevo_pey_transaction_id"]
         assert new_tx != old_tx
 
@@ -517,17 +533,30 @@ def test_b8_validacion_regla_json_y_bloqueo_cambio_programa(
     assert ok1.status_code == 200
     assert ok1.json()["bloqueado_hasta"] is not None
 
-    # Segundo cambio antes de cumplirse el bloqueo -> 409 Conflict
-    blocked = client.put(
-        "/api/negocio/config",
-        headers=headers,
-        json={
-            "modo_lealtad": "VISITS",
-            "regla_json": {"visitas_meta": 20, "monto_minimo_ticket": 50.0},
-            "periodo_bloqueo_dias": 30,
-        },
+    # En producción (P-07), un segundo cambio de modo antes de cumplirse el bloqueo -> 409 Conflict
+    prod_settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        app_env="production",
+        pey_mode="mock",
+        pey_webhook_secret="whsec_c2VjcmV0b19yZWFsX3BhcmFfcHJ1ZWJhc18yMDI2MTIzNA==",
+        jwt_secret_key=get_settings().jwt_secret_key,
+        seed_admin_password="ProdAdminSecure2026!",
+        seed_cajero_password="ProdCajeroSecure2026!",
     )
-    assert blocked.status_code == 409
+    app.dependency_overrides[get_settings] = lambda: prod_settings
+    try:
+        blocked = client.put(
+            "/api/negocio/config",
+            headers=headers,
+            json={
+                "modo_lealtad": "VISITS",
+                "regla_json": {"visitas_meta": 20, "monto_minimo_ticket": 50.0},
+                "periodo_bloqueo_dias": 30,
+            },
+        )
+        assert blocked.status_code == 409
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
 
     # Una vez vencido el bloqueo, permite cambiar nuevamente
     negocio = session.get(NegocioConfig, 1)
@@ -752,13 +781,17 @@ def test_crm_empresas_afiliadas_y_saldos_aislados_por_comercio(
     assert saldo2.puntos_saldo == Decimal("5.00")
 
 
-def test_b9_dev_console_sin_xss_y_riesgo4_pey_sin_id() -> None:
-    html = (
-        Path(__file__).resolve().parent.parent / "app" / "static" / "dev_console.html"
-    ).read_text(encoding="utf-8")
-    assert "function escapeHtml(" in html
-    assert "${o.cliente_nombre}" not in html
-    assert "${c.nombre}" not in html
+def test_b9_dev_console_sin_xss_y_riesgo4_pey_sin_id(client: TestClient) -> None:
+    static_dir = Path(__file__).resolve().parent.parent / "app" / "static"
+    design_system = (static_dir / "assets" / "js" / "design-system.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function escapeHtml(" in design_system
+
+    # P-03: el frontend se sirve desde FastAPI (/ y /assets/*)
+    assert client.get("/").status_code == 200
+    assert client.get("/assets/js/design-system.js").status_code == 200
+    assert client.get("/assets/css/tokens.css").status_code == 200
 
     # Riesgo #4: PeyClient falla si respuesta real no contiene transactionId
     with pytest.raises(PeyAPIError):
@@ -779,3 +812,108 @@ def test_mysql_y_postgres_url_normalization_y_ddl_compatible() -> None:
     for table in SQLModel.metadata.sorted_tables:
         ddl = str(CreateTable(table).compile(dialect=mysql.dialect()))
         assert "CREATE TABLE" in ddl
+
+
+def test_p02_p04_p06_p08_p11_p12_seguridad_multicomercio_y_contratos(
+    client: TestClient, session: Session
+) -> None:
+    admin_token = _login(client, "admin", "AdminPass123!")
+    headers = _auth_headers(admin_token)
+
+    # P-02: bloquear registro público con teléfono de cliente existente (7221234567)
+    r_hijack = client.post(
+        "/api/auth/registro",
+        json={
+            "username": "ladron_puntos",
+            "nombre": "Atacante",
+            "password": "Password123!",
+            "telefono": "7221234567",
+        },
+    )
+    assert r_hijack.status_code == 403
+
+    # P-12: logo_url malicioso rechazado (422) y teléfono con prefijo 52 normalizado
+    r_bad_logo = client.put(
+        "/api/negocio/config",
+        headers=headers,
+        json={
+            "modo_lealtad": "VISITS",
+            "regla_json": {
+                "visitas_meta": 5,
+                "monto_minimo_ticket": 1.0,
+                "premio_descripcion": "Cafe",
+            },
+            "logo_url": "javascript:alert(1)",
+        },
+    )
+    assert r_bad_logo.status_code == 422
+
+    # P-06 + P-07: guardar vigencia_dias, limite_recompensas_mes y condiciones_canje
+    r_cfg = client.put(
+        "/api/negocio/config",
+        headers=headers,
+        json={
+            "modo_lealtad": "VISITS",
+            "regla_json": {
+                "visitas_meta": 5,
+                "monto_minimo_ticket": 1.0,
+                "premio_descripcion": "Cafe Gratis",
+                "vigencia_dias": 15,
+                "limite_recompensas_mes": 2,
+                "condiciones_canje": "Válido en mostrador",
+            },
+            "logo_url": "https://hackathon.atomsdemo.com/assets/img/logo.png",
+        },
+    )
+    assert r_cfg.status_code == 200
+    assert r_cfg.json()["regla_json"]["vigencia_dias"] == 15
+    assert r_cfg.json()["regla_json"]["limite_recompensas_mes"] == 2
+    assert r_cfg.json()["regla_json"]["condiciones_canje"] == "Válido en mostrador"
+
+    # P-08 + P-12: cobrar con prefijo 52 + expiracion_segundos -> devuelve expira_en
+    r_charge = client.post(
+        "/api/ordenes/cobrar",
+        headers=headers,
+        json={
+            "telefono": "527221234567",
+            "monto_mxn": 50.0,
+            "canal": "QR",
+            "concepto": "Latte Test",
+            "expiracion_segundos": 900,
+            "confirmado": True,
+        },
+    )
+    assert r_charge.status_code == 201
+    ch_data = r_charge.json()
+    assert ch_data["expira_en"] is not None
+
+    # P-04: comercio 2 no puede listar ni expirar orden del comercio 1
+    neg2 = NegocioConfig(id=2, nombre_negocio="Otro Cafe", modo_lealtad="VISITS", regla_json={})
+    usr2 = Usuario(
+        username="cajero2",
+        nombre="Cajero Dos",
+        password_hash=hash_password("Cajero2Pass!"),
+        rol=RolUsuario.CAJERO.value,
+        negocio_id=2,
+        activo=True,
+    )
+    session.add(neg2)
+    session.add(usr2)
+    session.commit()
+    cajero2_token = _login(client, "cajero2", "Cajero2Pass!")
+    assert client.get("/api/ordenes", headers=_auth_headers(cajero2_token)).json() == []
+    assert (
+        client.post(
+            f"/api/ordenes/{ch_data['num_ref']}/expirar",
+            headers=_auth_headers(cajero2_token),
+        ).status_code
+        == 404
+    )
+
+    # P-11: GET /api/auditoria y cupones_historial responden 200
+    r_aud = client.get("/api/auditoria", headers=headers)
+    assert r_aud.status_code == 200
+    assert len(r_aud.json()) >= 1
+    r_cli = client.get("/api/clientes/7221234567", headers=headers)
+    assert r_cli.status_code == 200
+    assert "cupones_historial" in r_cli.json()

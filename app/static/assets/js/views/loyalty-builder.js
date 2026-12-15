@@ -257,6 +257,10 @@
     const draft = ensureDraft(state);
     const merchantName = state.config?.nombre_negocio || "Sin Culpa Coffee & Bakery";
 
+    const lockUntil = state.config?.bloqueado_hasta ? new Date(state.config.bloqueado_hasta) : null;
+    const isLocked = Boolean(lockUntil && lockUntil.getTime() > Date.now());
+    const periodoDias = Number(draft.periodo_bloqueo_dias ?? state.config?.periodo_bloqueo_dias ?? 30);
+
     container.innerHTML = `
       <div class="view-header">
         <div>
@@ -268,6 +272,19 @@
           <button type="button" class="segmented-btn ${!draft.activo ? "is-active" : ""}" data-activo="false">Pausado</button>
         </div>
       </div>
+      ${
+        isLocked
+          ? `<div class="card card--obsidian" style="margin-bottom:16px;border-color:rgba(255,190,59,0.45);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                <div style="font-size:13px;color:var(--text-secondary);">
+                  <strong style="color:var(--turquoise);">Periodo de permanencia activo:</strong>
+                  En producción el modo y metas numéricas permanecen bloqueados hasta <strong>${PeyUI.formatDateTime(state.config.bloqueado_hasta)}</strong> (puedes seguir editando textos, vigencia y condiciones).
+                </div>
+                <span class="badge badge-amber">${periodoDias} días</span>
+              </div>
+            </div>`
+          : ""
+      }
 
       <div class="grid grid-12">
         <div class="span-7" style="display:flex;flex-direction:column;gap:18px;">
@@ -308,6 +325,11 @@
             </div>
 
             <div id="strategyFieldsWrap">${renderStrategyFields(draft)}</div>
+
+            <div class="field" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-subtle);">
+              <label class="field-label" for="periodoBloqueoInput">Periodo de permanencia en producción (30 a 365 días)</label>
+              <input id="periodoBloqueoInput" class="input" type="number" min="30" max="365" value="${periodoDias}" />
+            </div>
 
             ${
               draft.showAdvancedJson
@@ -463,6 +485,10 @@
       }
     });
 
+    container.querySelector("#periodoBloqueoInput")?.addEventListener("input", (e) => {
+      draft.periodo_bloqueo_dias = Math.min(365, Math.max(30, Number(e.target.value || 30)));
+    });
+
     container.querySelector("#saveLoyaltyBtn")?.addEventListener("click", async () => {
       draft.saving = true;
       PeyState.notify("loyalty-saving");
@@ -471,6 +497,7 @@
           modo_lealtad: draft.modo_lealtad,
           activo: draft.activo,
           regla_json: draft.regla_json,
+          periodo_bloqueo_dias: Number(draft.periodo_bloqueo_dias ?? state.config?.periodo_bloqueo_dias ?? 30),
         });
         state.config = res;
         state.loyaltyDraft = null;
