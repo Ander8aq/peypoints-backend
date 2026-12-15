@@ -187,7 +187,11 @@
   }
 
   async function apiFetch(path, options = {}) {
-    const isPublic = path === "/health" || path.startsWith("/api/auth/");
+    const isPublic =
+      path === "/health" ||
+      path === "/api/auth/login" ||
+      path === "/api/auth/token" ||
+      path === "/api/auth/registro";
     let token = isPublic ? null : getToken();
     if (!isPublic && !token) {
       token = await ensureAuthenticated(false);
