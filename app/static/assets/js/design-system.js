@@ -67,7 +67,7 @@
   function vipBadge(nivel) {
     const n = String(nivel || "BRONCE").toUpperCase();
     if (n === "ORO") return `<span class="badge badge-amber">${PeyIcons.icon("crown", 13)} ORO</span>`;
-    if (n === "PLATA") return `<span class="badge badge-turquoise">${PeyIcons.icon("sparkles", 13)} PLATA</span>`;
+    if (n === "PLATA") return `<span class="badge badge-lavender">${PeyIcons.icon("sparkles", 13)} PLATA</span>`;
     return `<span class="badge badge-neutral">BRONCE</span>`;
   }
 
@@ -81,7 +81,7 @@
     return map[mode] || mode;
   }
 
-  function miamiPalmsSvg(color = "#101B35") {
+  function miamiPalmsSvg(color = "#18122B") {
     return `<svg viewBox="0 0 260 190" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <path d="M162 190V116h28v74h-28Z" fill="${color}" fill-opacity="0.22"/>
       <path d="M196 190V98h32v92h-32Z" fill="${color}" fill-opacity="0.28"/>
@@ -97,9 +97,9 @@
     return `<svg viewBox="0 0 600 260" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id="gw-${idSuffix}" x1="0" y1="0" x2="600" y2="260" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#3478F6" stop-opacity="0.55"/>
-          <stop offset="50%" stop-color="#24D6BE" stop-opacity="0.45"/>
-          <stop offset="100%" stop-color="#9875F5" stop-opacity="0.45"/>
+          <stop offset="0%" stop-color="#FF5B91" stop-opacity="0.55"/>
+          <stop offset="50%" stop-color="#FFBE3B" stop-opacity="0.45"/>
+          <stop offset="100%" stop-color="#8A4FFF" stop-opacity="0.45"/>
         </linearGradient>
       </defs>
       <path d="M-20 190 C 120 120, 210 230, 350 155 C 460 95, 535 140, 620 75" stroke="url(#gw-${idSuffix})" stroke-width="1.5"/>
@@ -115,28 +115,28 @@
       return `<svg viewBox="0 0 64 64" width="54" height="54" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
           <linearGradient id="hd-${idSuffix}" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#5CE1FF"/>
-            <stop offset="42%" stop-color="#9875F5"/>
-            <stop offset="78%" stop-color="#FF8FA3"/>
-            <stop offset="100%" stop-color="#24D6BE"/>
+            <stop offset="0%" stop-color="#C4A5FF"/>
+            <stop offset="42%" stop-color="#8A4FFF"/>
+            <stop offset="78%" stop-color="#FF5B91"/>
+            <stop offset="100%" stop-color="#FFBE3B"/>
           </linearGradient>
         </defs>
         <ellipse cx="32" cy="36" rx="20" ry="11" fill="url(#hd-${idSuffix})" fill-opacity="0.45"/>
-        <ellipse cx="32" cy="30" rx="20" ry="11" fill="url(#hd-${idSuffix})" stroke="#F5F8FF" stroke-opacity="0.65" stroke-width="1.4"/>
-        <ellipse cx="32" cy="24" rx="14" ry="7.5" fill="#0B1224" fill-opacity="0.48" stroke="#5CE1FF" stroke-opacity="0.7" stroke-width="1"/>
+        <ellipse cx="32" cy="30" rx="20" ry="11" fill="url(#hd-${idSuffix})" stroke="#FAF7F2" stroke-opacity="0.65" stroke-width="1.4"/>
+        <ellipse cx="32" cy="24" rx="14" ry="7.5" fill="#0F0B1A" fill-opacity="0.48" stroke="#C4A5FF" stroke-opacity="0.7" stroke-width="1"/>
       </svg>`;
     }
     return `<svg viewBox="0 0 64 64" width="54" height="54" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
         <radialGradient id="ho-${idSuffix}" cx="35%" cy="28%" r="72%">
-          <stop offset="0%" stop-color="#F5F8FF"/>
-          <stop offset="28%" stop-color="#24D6BE"/>
-          <stop offset="65%" stop-color="#3478F6"/>
-          <stop offset="88%" stop-color="#9875F5"/>
-          <stop offset="100%" stop-color="#FF8FA3"/>
+          <stop offset="0%" stop-color="#FAF7F2"/>
+          <stop offset="28%" stop-color="#FFBE3B"/>
+          <stop offset="65%" stop-color="#FF5B91"/>
+          <stop offset="88%" stop-color="#8A4FFF"/>
+          <stop offset="100%" stop-color="#FF5B91"/>
         </radialGradient>
       </defs>
-      <circle cx="32" cy="32" r="22" fill="url(#ho-${idSuffix})" stroke="rgba(245,248,255,0.55)" stroke-width="1.2"/>
+      <circle cx="32" cy="32" r="22" fill="url(#ho-${idSuffix})" stroke="rgba(250, 247, 242,0.55)" stroke-width="1.2"/>
       <ellipse cx="25" cy="22" rx="7" ry="4" transform="rotate(-24 25 22)" fill="#FFFFFF" fill-opacity="0.55"/>
     </svg>`;
   }
@@ -205,7 +205,7 @@
       <div class="modal-backdrop is-open" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
         <div class="modal-panel">
           <div class="modal-head">
-            <h3 style="font-size:17px;font-weight:700;color:#101B35;">${escapeHtml(title)}</h3>
+            <h3 style="font-size:17px;font-weight:700;color:#18122B;">${escapeHtml(title)}</h3>
             <button type="button" class="btn btn-tertiary btn-sm" id="modalCloseBtn" aria-label="Cerrar">${PeyIcons.icon("x", 16)}</button>
           </div>
           <div class="modal-body">${bodyHtml}</div>
@@ -229,7 +229,7 @@
     return new Promise((resolve) => {
       const modal = openModal({
         title,
-        bodyHtml: `<p style="font-size:14px;color:#CBD5E1;line-height:1.5;">${escapeHtml(message)}</p>`,
+        bodyHtml: `<p style="font-size:14px;color:#D6CEE8;line-height:1.5;">${escapeHtml(message)}</p>`,
         footerHtml: `
           <button type="button" class="btn btn-secondary" id="confirmCancel">Cancelar</button>
           <button type="button" class="btn ${confirmClass}" id="confirmOk">${escapeHtml(confirmLabel)}</button>
@@ -298,14 +298,14 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
             <div>
               <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:var(--turquoise);font-weight:700;">${escapeHtml(merchantName)}</div>
-              <div class="tabular-nums" style="font-size:1.85rem;font-weight:800;color:#F5F8FF;line-height:1.1;margin-top:3px;">${formatMXN(order.monto_mxn)} <span style="font-size:12px;color:var(--text-muted);">MXN</span></div>
+              <div class="tabular-nums" style="font-size:1.85rem;font-weight:800;color:#FAF7F2;line-height:1.1;margin-top:3px;">${formatMXN(order.monto_mxn)} <span style="font-size:12px;color:var(--text-muted);">MXN</span></div>
             </div>
             ${statusBadge(order.estado)}
           </div>
-          <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;border-top:1px dashed rgba(148,163,184,0.22);padding-top:12px;">
-            <div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:var(--text-muted);">Referencia</span><strong class="mono" style="color:#F5F8FF;">${escapeHtml(order.num_ref)}</strong></div>
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;border-top:1px dashed rgba(255, 220, 168,0.22);padding-top:12px;">
+            <div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:var(--text-muted);">Referencia</span><strong class="mono" style="color:#FAF7F2;">${escapeHtml(order.num_ref)}</strong></div>
             <div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:var(--text-muted);">ID Pey CoDi</span><span class="mono" style="color:var(--text-secondary);font-size:12px;">${escapeHtml(order.pey_transaction_id || "—")}</span></div>
-            <div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:var(--text-muted);">Cliente</span><strong style="color:#F5F8FF;">${escapeHtml(order.cliente_nombre || "—")} · ${escapeHtml(order.cliente_telefono || "—")}</strong></div>
+            <div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:var(--text-muted);">Cliente</span><strong style="color:#FAF7F2;">${escapeHtml(order.cliente_nombre || "—")} · ${escapeHtml(order.cliente_telefono || "—")}</strong></div>
             <div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:var(--text-muted);">Concepto</span><span>${escapeHtml(order.concepto || "Cobro CoDi mostrador")}</span></div>
             <div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:var(--text-muted);">Canal / Comisión</span><span style="color:var(--mint);font-weight:600;">CoDi ${escapeHtml(order.canal)} · $0.00 MXN</span></div>
             <div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:var(--text-muted);">Ahorro vs TPV (4.06%)</span><strong class="tabular-nums" style="color:var(--turquoise);">${formatMXN(ahorro)} MXN</strong></div>
@@ -341,11 +341,11 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
             <div>
               <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(order.cliente_nombre)} · <span class="mono">${escapeHtml(order.cliente_telefono)}</span></div>
-              <div class="tabular-nums" style="font-size:1.6rem;font-weight:800;color:#F5F8FF;">${formatMXN(order.monto_mxn)} <span style="font-size:12px;color:var(--text-muted);">MXN</span></div>
+              <div class="tabular-nums" style="font-size:1.6rem;font-weight:800;color:#FAF7F2;">${formatMXN(order.monto_mxn)} <span style="font-size:12px;color:var(--text-muted);">MXN</span></div>
             </div>
             ${statusBadge(order.estado)}
           </div>
-          <div style="background:rgba(9,15,31,0.85);border:1px solid var(--border-subtle);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:7px;font-size:12.5px;">
+          <div style="background:rgba(15, 11, 26,0.85);border:1px solid var(--border-subtle);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:7px;font-size:12.5px;">
             <div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:var(--text-muted);">TX ID</span><span class="mono">${escapeHtml(order.pey_transaction_id || "—")}</span></div>
             <div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:var(--text-muted);">Concepto</span><span>${escapeHtml(order.concepto || "—")}</span></div>
             <div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:var(--text-muted);">Creada</span><span>${formatDateTime(order.creado_en)}</span></div>
@@ -355,7 +355,7 @@
           </div>
           ${
             order.beneficio_otorgado
-              ? `<div style="padding:10px 12px;border-radius:12px;background:var(--turquoise-soft);border:1px solid rgba(36,214,190,0.3);font-size:12.5px;color:#F5F8FF;">
+              ? `<div style="padding:10px 12px;border-radius:12px;background:var(--turquoise-soft);border:1px solid rgba(255, 190, 59,0.3);font-size:12.5px;color:#FAF7F2;">
                   <strong style="color:var(--turquoise);">Lealtad:</strong> ${escapeHtml(order.beneficio_otorgado)}
                 </div>`
               : ""

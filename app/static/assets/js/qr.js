@@ -292,7 +292,7 @@
     const vb = size + 4;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixelSize}" height="${pixelSize}" viewBox="-2 -2 ${vb} ${vb}" shape-rendering="crispEdges" role="img" aria-label="Código QR CoDi">
       <rect x="-2" y="-2" width="${vb}" height="${vb}" fill="#FFFFFF"/>
-      <path d="${paths.join("")}" fill="#101B35"/>
+      <path d="${paths.join("")}" fill="#18122B"/>
     </svg>`;
   }
 

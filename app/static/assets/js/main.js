@@ -139,15 +139,15 @@
     if (modePill) {
       const modeText = state.health?.pey_mode ? `CoDi · ${state.health.pey_mode.toUpperCase()}` : "CoDi";
       modePill.innerHTML = `<span class="badge-dot"></span>${modeText}`;
-      modePill.className = `badge ${state.apiStatus === "ok" ? "badge-turquoise" : "badge-amber"}`;
+      modePill.className = `badge ${state.apiStatus === "ok" ? "badge-mint" : "badge-amber"}`;
     }
     if (notifBtn && notifText) {
       const pendingCount = (state.ordenes || []).filter((o) => o.estado === "PENDING").length;
       const paidEvents = (state.wsLogs || []).filter((e) => e.isPaid).length;
       if (pendingCount > 0) {
         notifText.textContent = `${pendingCount} pendiente${pendingCount > 1 ? "s" : ""}`;
-        notifBtn.style.borderColor = "rgba(34, 211, 238, 0.35)";
-        notifBtn.style.color = "#22D3EE";
+        notifBtn.style.borderColor = "rgba(167, 123, 255, 0.35)";
+        notifBtn.style.color = "#A77BFF";
       } else if (paidEvents > 0) {
         notifText.textContent = `${paidEvents} evento${paidEvents > 1 ? "s" : ""} en vivo`;
         notifBtn.style.borderColor = "rgba(52, 211, 153, 0.35)";

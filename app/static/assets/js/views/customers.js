@@ -219,15 +219,15 @@
               ${allClients.length === 0 ? `<div class="crm-hatched-rest"></div>` : ""}
             </div>
             <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">
-              <div style="padding:8px;border-radius:10px;background:rgba(16,27,53,0.75);border:1px solid var(--border-subtle);">
+              <div style="padding:8px;border-radius:10px;background:rgba(24, 18, 43,0.75);border:1px solid var(--border-subtle);">
                 <div class="tabular-nums" style="font-weight:800;font-size:15px;color:var(--coral);">${bronceCount}</div>
                 <div style="font-size:11px;color:var(--text-muted);">Bronce</div>
               </div>
-              <div style="padding:8px;border-radius:10px;background:rgba(16,27,53,0.75);border:1px solid var(--border-subtle);">
+              <div style="padding:8px;border-radius:10px;background:rgba(24, 18, 43,0.75);border:1px solid var(--border-subtle);">
                 <div class="tabular-nums" style="font-weight:800;font-size:15px;color:var(--turquoise);">${plataCount}</div>
                 <div style="font-size:11px;color:var(--text-muted);">Plata</div>
               </div>
-              <div style="padding:8px;border-radius:10px;background:rgba(16,27,53,0.75);border:1px solid var(--border-subtle);">
+              <div style="padding:8px;border-radius:10px;background:rgba(24, 18, 43,0.75);border:1px solid var(--border-subtle);">
                 <div class="tabular-nums" style="font-weight:800;font-size:15px;color:var(--mint);">${oroCount}</div>
                 <div style="font-size:11px;color:var(--text-muted);">Oro</div>
               </div>
@@ -269,27 +269,27 @@
               </div>
 
               <div class="grid grid-3--compact" style="gap:10px;margin-top:16px;">
-                <div style="background:rgba(9,15,31,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
+                <div style="background:rgba(15, 11, 26,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
                   <div style="font-size:11px;color:var(--text-muted);font-weight:600;">Total compras</div>
                   <div class="tabular-nums" style="font-size:16px;font-weight:800;color:var(--text-primary);margin-top:3px;">${c.total_compras}</div>
                 </div>
-                <div style="background:rgba(9,15,31,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
+                <div style="background:rgba(15, 11, 26,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
                   <div style="font-size:11px;color:var(--text-muted);font-weight:600;">Importe acum.</div>
                   <div class="tabular-nums" style="font-size:16px;font-weight:800;color:var(--mint);margin-top:3px;">${PeyUI.formatMXN(c.importe_acumulado_real)}</div>
                 </div>
-                <div style="background:rgba(9,15,31,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
+                <div style="background:rgba(15, 11, 26,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
                   <div style="font-size:11px;color:var(--text-muted);font-weight:600;">Frecuencia</div>
                   <div class="tabular-nums" style="font-size:15px;font-weight:700;color:var(--turquoise);margin-top:3px;">${c.frecuencia_visitas_dias != null ? `c/${c.frecuencia_visitas_dias}d` : "—"}</div>
                 </div>
-                <div style="background:rgba(9,15,31,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
+                <div style="background:rgba(15, 11, 26,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
                   <div style="font-size:11px;color:var(--text-muted);font-weight:600;">Puntos</div>
                   <div class="tabular-nums" style="font-size:15px;font-weight:700;color:var(--cyan-300);margin-top:3px;">${Number(c.progreso.puntos_saldo).toFixed(2)}</div>
                 </div>
-                <div style="background:rgba(9,15,31,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
+                <div style="background:rgba(15, 11, 26,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
                   <div style="font-size:11px;color:var(--text-muted);font-weight:600;">Sellos</div>
                   <div class="tabular-nums" style="font-size:15px;font-weight:700;color:var(--turquoise);margin-top:3px;">${c.progreso.visitas_acumuladas}/${c.progreso.visitas_meta}</div>
                 </div>
-                <div style="background:rgba(9,15,31,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
+                <div style="background:rgba(15, 11, 26,0.85);border:1px solid var(--border-subtle);padding:11px;border-radius:12px;">
                   <div style="font-size:11px;color:var(--text-muted);font-weight:600;">Registro</div>
                   <div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);margin-top:5px;">${c.creado_en ? new Date(c.creado_en).toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "2-digit" }) : "—"}</div>
                 </div>

@@ -260,7 +260,7 @@
               <div style="position:relative;z-index:2;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
                   <div class="codi-standee-brand" style="margin-bottom:0;">
-                    <span class="brand-mark" style="width:26px;height:26px;font-size:14px;border-radius:8px;">P</span>
+                    <img class="brand-logo" src="assets/img/logo.png" alt="" style="width:26px;height:26px;" />
                     <span>PeyPoints</span>
                   </div>
                   ${
@@ -296,7 +296,7 @@
               <div class="hero-geo-waves">${PeyUI.geoWavesSvg("standee-idle")}</div>
               <div style="position:relative;z-index:2;">
                 <div class="codi-standee-brand">
-                  <span class="brand-mark" style="width:26px;height:26px;font-size:14px;border-radius:8px;">P</span>
+                  <img class="brand-logo" src="assets/img/logo.png" alt="" style="width:26px;height:26px;" />
                   <span>PeyPoints CoDi</span>
                 </div>
                 <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:6px;">
@@ -304,7 +304,7 @@
                 </div>
                 <div id="standeePreviewAmount" class="codi-standee-amount tabular-nums">${PeyUI.formatMXN(state.chargeMonto)}</div>
                 <div class="codi-standee-currency">MXN · 0% COMISIÓN</div>
-                <div style="margin:18px auto 14px;width:164px;height:164px;border-radius:18px;border:1.5px dashed rgba(36,214,190,0.45);background:rgba(11,18,36,0.65);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--turquoise);">
+                <div style="margin:18px auto 14px;width:164px;height:164px;border-radius:18px;border:1.5px dashed rgba(255, 190, 59,0.45);background:rgba(15, 11, 26,0.65);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--turquoise);">
                   ${PeyIcons.icon(state.chargeCanal === "QR" ? "qr-code" : "smartphone", 42)}
                   <span style="font-size:11.5px;font-weight:600;color:var(--text-secondary);padding:0 12px;">
                     ${state.chargeCanal === "QR" ? "QR listo al emitir cobro" : "Push al celular al emitir"}

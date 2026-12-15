@@ -8,8 +8,9 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $ParentDir = Split-Path -Parent $ProjectRoot
 
 if (-not $SourceDir) {
-    $SourceDir = Join-Path $ProjectRoot "deploy\hostinger"
+    $SourceDir = Join-Path $ProjectRoot "app\static"
 }
+$HtaccessPath = Join-Path $ProjectRoot "deploy\hostinger\.htaccess"
 if (-not $OutputZip) {
     $OutputZip = Join-Path $ParentDir "hackathon-hostinger.zip"
 }
@@ -30,13 +31,19 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::Open($OutputZip, [System.IO.Compression.ZipArchiveMode]::Create)
 try {
     $files = Get-ChildItem -Path $ResolvedSource -Recurse -File -Force | Where-Object {
-        $_.Name -notin @(".DS_Store", "Thumbs.db") -and
+        $_.Name -notin @(".DS_Store", "Thumbs.db", "dev_console.html") -and
         $_.Name -notlike "._*" -and
         $_.FullName -notmatch "__MACOSX"
     }
 
     if (-not $files) {
         throw "No se encontraron archivos para empaquetar en: $ResolvedSource"
+    }
+
+    if ((Test-Path $HtaccessPath) -and ($ResolvedSource -like "*app\static")) {
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $zip, $HtaccessPath, ".htaccess", [System.IO.Compression.CompressionLevel]::Optimal
+        )
     }
 
     foreach ($file in $files) {

@@ -94,7 +94,7 @@
       const total = Math.min(8, Math.max(1, Number(r.visitas_meta || 5)));
       const filled = Math.max(1, total - 1);
       return `
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:rgba(245,248,255,0.8);">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:rgba(250, 247, 242,0.8);">
           <span>Colección de sellos</span>
           <strong class="tabular-nums">${filled} / ${total}</strong>
         </div>
@@ -104,8 +104,8 @@
               (_, i) => `
             <div style="height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;${
               i < filled
-                ? "background:rgba(36,214,190,0.28);border:1px solid rgba(72,224,178,0.8);color:#48E0B2;box-shadow:0 0 12px rgba(36,214,190,0.25);"
-                : "background:rgba(11,18,36,0.45);border:1px dashed rgba(245,248,255,0.3);color:rgba(245,248,255,0.6);"
+                ? "background:rgba(255, 190, 59,0.28);border:1px solid rgba(255,190,59,0.85);color:#FFBE3B;box-shadow:0 0 12px rgba(255, 190, 59,0.3);"
+                : "background:rgba(15, 11, 26,0.45);border:1px dashed rgba(250, 247, 242,0.3);color:rgba(250, 247, 242,0.6);"
             }">${i < filled ? PeyIcons.icon("coffee", 14) : i + 1}</div>`
             )
             .join("")}
@@ -115,8 +115,8 @@
     if (modo === "POINTS") {
       const pct = Math.round(Number(r.porcentaje_cashback || 0.05) * 100);
       return `
-        <div style="font-size:12px;color:rgba(245,248,255,0.78);">Tasa de cashback vigente</div>
-        <div class="tabular-nums" style="font-size:1.85rem;font-weight:800;line-height:1.1;margin-top:4px;color:#F5F8FF;">
+        <div style="font-size:12px;color:rgba(250, 247, 242,0.78);">Tasa de cashback vigente</div>
+        <div class="tabular-nums" style="font-size:1.85rem;font-weight:800;line-height:1.1;margin-top:4px;color:#FAF7F2;">
           ${pct}% <span style="font-size:13px;font-weight:600;color:#48E0B2;">en puntos CoDi</span>
         </div>
       `;
@@ -124,11 +124,11 @@
     if (modo === "SPEND_GOAL") {
       const meta = Number(r.meta_mxn || 500);
       return `
-        <div style="display:flex;justify-content:space-between;font-size:12px;color:rgba(245,248,255,0.82);margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:rgba(250, 247, 242,0.82);margin-bottom:8px;">
           <span>Meta de consumo</span>
           <strong class="tabular-nums">${PeyUI.formatMXN(meta)}</strong>
         </div>
-        <div class="progress-track" style="background:rgba(11,18,36,0.5);">
+        <div class="progress-track" style="background:rgba(15, 11, 26,0.5);">
           <div class="progress-fill progress-fill--coral" style="width:68%;"></div>
         </div>
       `;
@@ -136,8 +136,8 @@
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
         <div>
-          <div style="font-size:11.5px;color:rgba(245,248,255,0.75);">Membresía escalable</div>
-          <div style="font-size:1.35rem;font-weight:800;color:#F5F8FF;">BRONCE · PLATA · ORO</div>
+          <div style="font-size:11.5px;color:rgba(250, 247, 242,0.75);">Membresía escalable</div>
+          <div style="font-size:1.35rem;font-weight:800;color:#FAF7F2;">BRONCE · PLATA · ORO</div>
         </div>
         <span class="badge badge-coral">VIP</span>
       </div>
@@ -177,10 +177,10 @@
     const rewardedShare = approved.length ? Math.round((rewardedCount / approved.length) * 100) : 0;
 
     const donutSegments = [
-      { label: "Lealtad aplicada", value: rewardedCount, color: "#24D6BE" },
+      { label: "Lealtad aplicada", value: rewardedCount, color: "#FF5B91" },
       { label: "Pago CoDi estándar", value: paidOnlyCount, color: "#48E0B2" },
-      { label: "Pendientes", value: pending.length, color: "#3478F6" },
-      { label: "Expiradas", value: expired.length, color: "#9875F5" },
+      { label: "Pendientes", value: pending.length, color: "#FBBF24" },
+      { label: "Expiradas", value: expired.length, color: "#B5A8CC" },
       ...(rejected.length ? [{ label: "Rechazadas", value: rejected.length, color: "#FB7185" }] : []),
     ];
 
@@ -225,9 +225,9 @@
               }
             </div>
             <div class="hero-context-line">
-              <span>Ticket promedio <strong style="color:#F5F8FF;" class="tabular-nums">${PeyUI.formatMXN(avgTicket)}</strong></span>
+              <span>Ticket promedio <strong style="color:#FAF7F2;" class="tabular-nums">${PeyUI.formatMXN(avgTicket)}</strong></span>
               <span class="hero-context-sep" aria-hidden="true">•</span>
-              <span><strong style="color:#F5F8FF;" class="tabular-nums">${totalCount}</strong> cobro(s) confirmado(s)</span>
+              <span><strong style="color:#FAF7F2;" class="tabular-nums">${totalCount}</strong> cobro(s) confirmado(s)</span>
             </div>
           </div>
 
@@ -279,7 +279,7 @@
           </div>
           <div class="indicator-mid">
             <div class="indicator-value tabular-nums" data-count-to="${filtered.length}" data-count-decimals="0">${filtered.length}</div>
-            <div class="indicator-spark">${PeyCharts.renderSparklineSvg(sparkValues, "#22D3EE")}</div>
+            <div class="indicator-spark">${PeyCharts.renderSparklineSvg(sparkValues, "#A77BFF")}</div>
           </div>
           <div class="indicator-foot">
             <span>${opsDelta !== null ? `${opsDelta >= 0 ? "↑" : "↓"} ${Math.abs(opsDelta).toFixed(0)}% vs previo` : `${pending.length} pend. · ${expired.length + rejected.length} exp/rec`}</span>
@@ -496,10 +496,10 @@
           <div class="holo-pass-content">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
               <div style="display:flex;align-items:center;gap:10px;">
-                <span class="brand-mark" style="width:30px;height:30px;font-size:14px;border-radius:9px;">P</span>
+                <img class="brand-logo" src="assets/img/logo.png" alt="" style="width:30px;height:30px;" />
                 <div>
-                  <div style="font-weight:700;font-size:14px;color:#F5F8FF;">${PeyUI.escapeHtml(cfg?.nombre_negocio || "Comercio")}</div>
-                  <div style="font-size:11px;color:rgba(245,248,255,0.74);">PeyPoints Pass · ${PeyUI.escapeHtml(activeMode)}</div>
+                  <div style="font-weight:700;font-size:14px;color:#FAF7F2;">${PeyUI.escapeHtml(cfg?.nombre_negocio || "Comercio")}</div>
+                  <div style="font-size:11px;color:rgba(250, 247, 242,0.74);">PeyPoints Pass · ${PeyUI.escapeHtml(activeMode)}</div>
                 </div>
               </div>
               <span class="holo-chip-mark">
@@ -512,8 +512,8 @@
 
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.16);">
               <div>
-                <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:rgba(245,248,255,0.68);">Beneficio vigente</div>
-                <div style="font-weight:700;font-size:13.5px;color:#F5F8FF;">${PeyUI.escapeHtml(ruleInfo.benefit)}</div>
+                <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:rgba(250, 247, 242,0.68);">Beneficio vigente</div>
+                <div style="font-weight:700;font-size:13.5px;color:#FAF7F2;">${PeyUI.escapeHtml(ruleInfo.benefit)}</div>
               </div>
               <div class="holo-orb-slot" aria-hidden="true">${PeyUI.holoOrbSvg("orb", "ov-pass")}</div>
             </div>
@@ -526,7 +526,7 @@
     const metric = state.overviewMetric;
     const series = buildTimeSeries(filtered, metric);
     PeyCharts.renderAreaLineChart(chartEl, series, {
-      color: metric === "ahorro" ? "#48E0B2" : metric === "cobros" ? "#3478F6" : "#24D6BE",
+      color: metric === "ahorro" ? "#48E0B2" : metric === "cobros" ? "#FF5B91" : "#FFBE3B",
       formatY: (v) =>
         metric === "cobros" ? `${Math.round(v)}` : PeyUI.formatMXN(v, 0),
       formatTooltip: (d) =>

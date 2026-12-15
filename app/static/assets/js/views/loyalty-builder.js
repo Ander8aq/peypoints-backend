@@ -162,7 +162,7 @@
       const filled = Math.max(1, total - 1);
       body = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <span style="font-size:12px;color:rgba(245,248,255,0.78);">Sellos digitales</span>
+          <span style="font-size:12px;color:rgba(250, 247, 242,0.78);">Sellos digitales</span>
           <strong class="tabular-nums" style="font-size:14px;">${filled} / ${total} visitas</strong>
         </div>
         <div class="wallet-stamps" style="grid-template-columns:repeat(${Math.min(5, total)},1fr);">
@@ -178,7 +178,7 @@
     } else if (mode === "POINTS") {
       const pct = Math.round(Number(r.porcentaje_cashback || 0.05) * 100);
       body = `
-        <div style="font-size:12px;color:rgba(245,248,255,0.78);">Saldo en cashback (${pct}% por compra)</div>
+        <div style="font-size:12px;color:rgba(250, 247, 242,0.78);">Saldo en cashback (${pct}% por compra)</div>
         <div style="font-size:2.1rem;font-weight:800;margin:6px 0;" class="tabular-nums">125.50 <span style="font-size:14px;font-weight:600;color:var(--mint);">pts</span></div>
         <div class="wallet-reward-bar">
           <span class="wallet-reward-pill">${PeyIcons.icon("coins", 14)} Cashback</span>
@@ -189,11 +189,11 @@
       const meta = Number(r.meta_mxn || 500);
       const sample = Math.round(meta * 0.72);
       body = `
-        <div style="display:flex;justify-content:space-between;font-size:12px;color:rgba(245,248,255,0.82);margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:rgba(250, 247, 242,0.82);margin-bottom:8px;">
           <span>Gasto acumulado</span>
           <strong class="tabular-nums">${PeyUI.formatMXN(sample)} / ${PeyUI.formatMXN(meta)}</strong>
         </div>
-        <div class="progress-track" style="background:rgba(11,18,36,0.5);">
+        <div class="progress-track" style="background:rgba(15, 11, 26,0.5);">
           <div class="progress-fill progress-fill--coral" style="width:72%;"></div>
         </div>
         <div class="wallet-reward-bar">
@@ -205,7 +205,7 @@
       body = `
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
           <div>
-            <div style="font-size:12px;color:rgba(245,248,255,0.78);">Membresía actual</div>
+            <div style="font-size:12px;color:rgba(250, 247, 242,0.78);">Membresía actual</div>
             <div style="font-size:1.55rem;font-weight:800;">NIVEL PLATA</div>
           </div>
           <span class="badge badge-coral">10% DESC.</span>
@@ -228,10 +228,10 @@
         <div class="holo-pass-content">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
             <div style="display:flex;align-items:center;gap:10px;">
-              <span class="brand-mark" style="width:28px;height:28px;font-size:13px;border-radius:9px;">P</span>
+              <img class="brand-logo" src="assets/img/logo.png" alt="" style="width:28px;height:28px;" />
               <div>
-                <div style="font-weight:700;font-size:14px;color:#F5F8FF;">${PeyUI.escapeHtml(merchantName)}</div>
-                <div style="font-size:11px;color:rgba(245,248,255,0.74);">Tarjeta Digital PeyPoints</div>
+                <div style="font-weight:700;font-size:14px;color:#FAF7F2;">${PeyUI.escapeHtml(merchantName)}</div>
+                <div style="font-size:11px;color:rgba(250, 247, 242,0.74);">Tarjeta Digital PeyPoints</div>
               </div>
             </div>
             <span class="holo-chip-mark">
@@ -242,7 +242,7 @@
           <div>${body}</div>
           ${
             extraMeta.length || r.condiciones_canje
-              ? `<div style="font-size:11px;color:rgba(245,248,255,0.74);border-top:1px solid rgba(255,255,255,0.12);padding-top:8px;">
+              ? `<div style="font-size:11px;color:rgba(250, 247, 242,0.74);border-top:1px solid rgba(255,255,255,0.12);padding-top:8px;">
                   ${extraMeta.length ? `<div><strong>${PeyUI.escapeHtml(extraMeta.join(" · "))}</strong></div>` : ""}
                   ${r.condiciones_canje ? `<div>${PeyUI.escapeHtml(r.condiciones_canje)}</div>` : ""}
                 </div>`

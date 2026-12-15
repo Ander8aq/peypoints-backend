@@ -165,11 +165,11 @@
           </div>
 
           <div class="grid grid-2" style="gap:12px;">
-            <div style="background:var(--turquoise-soft);border:1px solid rgba(36,214,190,0.28);padding:14px;border-radius:12px;">
+            <div style="background:var(--turquoise-soft);border:1px solid rgba(255, 190, 59,0.28);padding:14px;border-radius:12px;">
               <div style="font-size:12px;color:var(--turquoise);font-weight:600;">Ahorro mensual estimado</div>
               <div class="tabular-nums" id="calcMonthlyVal" style="font-size:1.5rem;font-weight:800;color:var(--text-primary);margin-top:3px;">${PeyUI.formatMXN(monthlyTpvCommission)}</div>
             </div>
-            <div style="background:var(--blue-soft);border:1px solid rgba(52,120,246,0.3);padding:14px;border-radius:12px;">
+            <div style="background:var(--blue-soft);border:1px solid rgba(255, 91, 145,0.3);padding:14px;border-radius:12px;">
               <div style="font-size:12px;color:var(--cyan-300);font-weight:600;">Ahorro anual estimado</div>
               <div class="tabular-nums" id="calcAnnualVal" style="font-size:1.5rem;font-weight:800;color:var(--text-primary);margin-top:3px;">${PeyUI.formatMXN(annualSavings)}</div>
             </div>
@@ -186,11 +186,11 @@
           </div>
 
           <div class="grid grid-2" style="gap:12px;margin-bottom:16px;">
-            <div style="background:rgba(9,15,31,0.85);border:1px solid var(--border-subtle);padding:14px;border-radius:12px;">
+            <div style="background:rgba(15, 11, 26,0.85);border:1px solid var(--border-subtle);padding:14px;border-radius:12px;">
               <div style="font-size:12px;color:var(--text-muted);font-weight:600;">Volumen real aprobado</div>
               <div class="tabular-nums" style="font-size:1.45rem;font-weight:700;color:var(--text-primary);margin-top:3px;">${PeyUI.formatMXN(realVolume)}</div>
             </div>
-            <div style="background:rgba(9,15,31,0.85);border:1px solid var(--border-subtle);padding:14px;border-radius:12px;">
+            <div style="background:rgba(15, 11, 26,0.85);border:1px solid var(--border-subtle);padding:14px;border-radius:12px;">
               <div style="font-size:12px;color:var(--text-muted);font-weight:600;">Ahorro real generado</div>
               <div class="tabular-nums" style="font-size:1.45rem;font-weight:700;color:var(--turquoise);margin-top:3px;">${PeyUI.formatMXN(realSavings)}</div>
             </div>
@@ -199,19 +199,19 @@
           <div style="border-top:1px solid var(--border-subtle);padding-top:14px;">
             <div style="font-size:13px;font-weight:600;color:var(--text-primary);margin-bottom:10px;">Estado de transacciones recientes</div>
             <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;">
-              <div style="padding:10px;border:1px solid var(--border-subtle);background:rgba(9,15,31,0.85);border-radius:10px;">
+              <div style="padding:10px;border:1px solid var(--border-subtle);background:rgba(15, 11, 26,0.85);border-radius:10px;">
                 <div style="font-size:18px;font-weight:700;color:var(--mint);">${approved.length}</div>
                 <div style="font-size:11px;color:var(--text-muted);">Aprobadas</div>
               </div>
-              <div style="padding:10px;border:1px solid var(--border-subtle);background:rgba(9,15,31,0.85);border-radius:10px;">
+              <div style="padding:10px;border:1px solid var(--border-subtle);background:rgba(15, 11, 26,0.85);border-radius:10px;">
                 <div style="font-size:18px;font-weight:700;color:var(--amber);">${orders.filter((o) => o.estado === "PENDING").length}</div>
                 <div style="font-size:11px;color:var(--text-muted);">Pendientes</div>
               </div>
-              <div style="padding:10px;border:1px solid var(--border-subtle);background:rgba(9,15,31,0.85);border-radius:10px;">
+              <div style="padding:10px;border:1px solid var(--border-subtle);background:rgba(15, 11, 26,0.85);border-radius:10px;">
                 <div style="font-size:18px;font-weight:700;color:var(--text-secondary);">${orders.filter((o) => o.estado === "EXPIRED").length}</div>
                 <div style="font-size:11px;color:var(--text-muted);">Expiradas</div>
               </div>
-              <div style="padding:10px;border:1px solid var(--border-subtle);background:rgba(9,15,31,0.85);border-radius:10px;">
+              <div style="padding:10px;border:1px solid var(--border-subtle);background:rgba(15, 11, 26,0.85);border-radius:10px;">
                 <div style="font-size:18px;font-weight:700;color:var(--danger);">${orders.filter((o) => o.estado === "REJECTED").length}</div>
                 <div style="font-size:11px;color:var(--text-muted);">Rechazadas</div>
               </div>

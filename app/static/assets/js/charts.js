@@ -26,7 +26,7 @@
   function renderAreaLineChart(container, series, options = {}) {
     if (!container) return;
     const {
-      color = "#20D6B5",
+      color = "#FFBE3B",
       formatY = (v) => `$${v.toLocaleString("es-MX", { maximumFractionDigits: 0 })}`,
       formatTooltip = (d) => `${d.label}: ${formatY(d.value)}`,
     } = options;
@@ -43,21 +43,21 @@
     if (series.length === 1) {
       const only = series[0];
       container.innerHTML = `
-        <div style="border:1px dashed rgba(148,163,184,0.22);border-radius:14px;padding:22px 20px;background:rgba(11,18,36,0.6);display:flex;flex-direction:column;gap:14px;">
+        <div style="border:1px dashed rgba(255, 220, 168,0.22);border-radius:14px;padding:22px 20px;background:rgba(15, 11, 26,0.6);display:flex;flex-direction:column;gap:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
             <div style="display:flex;align-items:center;gap:10px;">
               <span style="width:10px;height:10px;border-radius:50%;background:${color};box-shadow:0 0 12px ${color};"></span>
               <div>
-                <div style="font-size:12px;color:#8492A8;font-weight:500;">Único punto registrado (${PeyUI.escapeHtml(only.label)})</div>
-                <div class="tabular-nums" style="font-size:1.35rem;font-weight:700;color:#F8FAFC;">${PeyUI.escapeHtml(formatY(only.value))}</div>
+                <div style="font-size:12px;color:#B5A8CC;font-weight:500;">Único punto registrado (${PeyUI.escapeHtml(only.label)})</div>
+                <div class="tabular-nums" style="font-size:1.35rem;font-weight:700;color:#FAF7F2;">${PeyUI.escapeHtml(formatY(only.value))}</div>
               </div>
             </div>
             <span class="badge badge-turquoise">Serie en construcción</span>
           </div>
-          <div style="height:6px;background:rgba(148,163,184,0.14);border-radius:999px;overflow:hidden;">
+          <div style="height:6px;background:rgba(255, 220, 168,0.14);border-radius:999px;overflow:hidden;">
             <div style="width:100%;height:100%;background:${color};opacity:0.45;border-radius:999px;"></div>
           </div>
-          <div style="font-size:12.5px;color:#8492A8;">
+          <div style="font-size:12.5px;color:#B5A8CC;">
             Se requieren al menos 2 registros en distintos momentos para trazar una línea temporal real sin interpolaciones artificiales.
           </div>
         </div>
@@ -92,8 +92,8 @@
         const y = m.top + ch - t * ch;
         const val = niceMax * t;
         return `
-          <line x1="${m.left}" y1="${y.toFixed(1)}" x2="${w - m.right}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.11)" stroke-width="1" stroke-dasharray="${t === 0 ? "none" : "3 3"}"/>
-          <text x="${m.left - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8494B0" font-size="11" font-family="Inter, sans-serif">${formatY(val)}</text>
+          <line x1="${m.left}" y1="${y.toFixed(1)}" x2="${w - m.right}" y2="${y.toFixed(1)}" stroke="rgba(255, 220, 168,0.11)" stroke-width="1" stroke-dasharray="${t === 0 ? "none" : "3 3"}"/>
+          <text x="${m.left - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#B5A8CC" font-size="11" font-family="Inter, sans-serif">${formatY(val)}</text>
         `;
       })
       .join("");
@@ -102,7 +102,7 @@
     const xLabels = pts
       .map((p, idx) => {
         if (idx % labelStep !== 0 && idx !== pts.length - 1) return "";
-        return `<text x="${p.x.toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="#8494B0" font-size="11" font-family="Inter, sans-serif">${p.label}</text>`;
+        return `<text x="${p.x.toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="#B5A8CC" font-size="11" font-family="Inter, sans-serif">${p.label}</text>`;
       })
       .join("");
 
@@ -113,7 +113,7 @@
           <line class="chart-guide" x1="${p.x.toFixed(1)}" y1="${m.top}" x2="${p.x.toFixed(1)}" y2="${m.top + ch}" stroke="${color}" stroke-opacity="0" stroke-width="1.2" stroke-dasharray="3 3"/>
           <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="14" fill="transparent"/>
           <circle class="chart-dot-halo" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="8" fill="${color}" fill-opacity="0.16"/>
-          <circle class="chart-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.2" fill="#0B1224" stroke="${color}" stroke-width="2.5"/>
+          <circle class="chart-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.2" fill="#0F0B1A" stroke="${color}" stroke-width="2.5"/>
         </g>`
       )
       .join("");
@@ -141,7 +141,7 @@
           <path class="chart-line-draw" d="${lineD}" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round" filter="url(#${glowId})"/>
           ${dots}
         </svg>
-        <div class="chart-tooltip" style="display:none;position:absolute;pointer-events:none;background:#152440;border:1px solid rgba(36,214,190,0.45);color:#F5F8FF;padding:7px 11px;border-radius:10px;font-size:12px;font-weight:600;box-shadow:0 12px 28px rgba(4,8,20,0.55);transform:translate(-50%,-122%);white-space:nowrap;z-index:10;"></div>
+        <div class="chart-tooltip" style="display:none;position:absolute;pointer-events:none;background:#231A3D;border:1px solid rgba(255, 190, 59,0.45);color:#FAF7F2;padding:7px 11px;border-radius:10px;font-size:12px;font-weight:600;box-shadow:0 12px 28px rgba(8, 5, 16,0.55);transform:translate(-50%,-122%);white-space:nowrap;z-index:10;"></div>
       </div>
     `;
 
@@ -178,7 +178,7 @@
 
     let arcs = "";
     if (total <= 0) {
-      arcs = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="${strokeW}"/>`;
+      arcs = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255, 220, 168,0.16)" stroke-width="${strokeW}"/>`;
     } else {
       let offset = 0;
       const nonZero = segments.filter((s) => s.value > 0);
@@ -196,14 +196,14 @@
     }
 
     return `<svg class="donut-svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="Distribución">
-      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(148,163,184,0.08)" stroke-width="${strokeW + 4}"/>
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255, 220, 168,0.08)" stroke-width="${strokeW + 4}"/>
       <g transform="rotate(-90 ${cx} ${cy})">${arcs}</g>
-      <text x="${cx}" y="${cy - 2}" text-anchor="middle" fill="#F5F8FF" font-size="22" font-weight="800" font-family="Inter, sans-serif">${centerTop}</text>
-      <text x="${cx}" y="${cy + 16}" text-anchor="middle" fill="#8494B0" font-size="11.5" font-weight="600" font-family="Inter, sans-serif">${centerBottom}</text>
+      <text x="${cx}" y="${cy - 2}" text-anchor="middle" fill="#FAF7F2" font-size="22" font-weight="800" font-family="Inter, sans-serif">${centerTop}</text>
+      <text x="${cx}" y="${cy + 16}" text-anchor="middle" fill="#B5A8CC" font-size="11.5" font-weight="600" font-family="Inter, sans-serif">${centerBottom}</text>
     </svg>`;
   }
 
-  function renderSparklineSvg(values, color = "#24D6BE") {
+  function renderSparklineSvg(values, color = "#FFBE3B") {
     if (!values || values.length < 2) {
       return "";
     }
@@ -220,19 +220,19 @@
     const last = pts[pts.length - 1];
     return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true" style="overflow:visible;">
       <path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
-      <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="3.2" fill="#0B1224" stroke="${color}" stroke-width="2"/>
+      <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="3.2" fill="#0F0B1A" stroke="${color}" stroke-width="2"/>
     </svg>`;
   }
 
-  function renderProgressRingSvg(pct, size = 66, stroke = 6, color = "#24D6BE") {
+  function renderProgressRingSvg(pct, size = 66, stroke = 6, color = "#FFBE3B") {
     const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
     const r = (size - stroke) / 2;
     const circ = 2 * Math.PI * r;
     const offset = circ - (clamped / 100) * circ;
     return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-label="${clamped}%">
-      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="${stroke}"/>
+      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255, 220, 168,0.18)" stroke-width="${stroke}"/>
       <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
-      <text x="${size / 2}" y="${size / 2 + 4}" text-anchor="middle" fill="#F5F8FF" font-size="13" font-weight="800" font-family="Inter, sans-serif">${clamped}%</text>
+      <text x="${size / 2}" y="${size / 2 + 4}" text-anchor="middle" fill="#FAF7F2" font-size="13" font-weight="800" font-family="Inter, sans-serif">${clamped}%</text>
     </svg>`;
   }
 
@@ -244,20 +244,20 @@
       <div style="display:flex;flex-direction:column;gap:14px;">
         <div>
           <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;gap:8px;">
-            <span style="font-weight:600;color:#CBD5E1;">Terminal bancaria (3.5% + IVA = 4.06%)</span>
+            <span style="font-weight:600;color:#D6CEE8;">Terminal bancaria (3.5% + IVA = 4.06%)</span>
             <span class="tabular-nums" style="font-weight:700;color:#FB7185;white-space:nowrap;">$${tpvCost.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN</span>
           </div>
-          <div style="height:10px;background:rgba(148,163,184,0.14);border-radius:999px;overflow:hidden;">
-            <div style="width:${tpvPct}%;height:100%;background:linear-gradient(90deg,#A78BFA,#FB7185);border-radius:999px;transition:width 200ms ease;"></div>
+          <div style="height:10px;background:rgba(255, 220, 168,0.14);border-radius:999px;overflow:hidden;">
+            <div style="width:${tpvPct}%;height:100%;background:linear-gradient(90deg,#8A4FFF,#FB7185);border-radius:999px;transition:width 200ms ease;"></div>
           </div>
         </div>
         <div>
           <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;gap:8px;">
-            <span style="font-weight:600;color:#CBD5E1;">CoDi vía PeyPoints (0% comisión)</span>
-            <span class="tabular-nums" style="font-weight:700;color:#20D6B5;white-space:nowrap;">$${codiCost.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN</span>
+            <span style="font-weight:600;color:#D6CEE8;">CoDi vía PeyPoints (0% comisión)</span>
+            <span class="tabular-nums" style="font-weight:700;color:#FFBE3B;white-space:nowrap;">$${codiCost.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN</span>
           </div>
-          <div style="height:10px;background:rgba(148,163,184,0.14);border-radius:999px;overflow:hidden;">
-            <div style="width:${codiPct}%;height:100%;background:linear-gradient(90deg,#2563EB,#20D6B5);border-radius:999px;"></div>
+          <div style="height:10px;background:rgba(255, 220, 168,0.14);border-radius:999px;overflow:hidden;">
+            <div style="width:${codiPct}%;height:100%;background:linear-gradient(90deg,#E63E7A,#FFBE3B);border-radius:999px;"></div>
           </div>
         </div>
       </div>

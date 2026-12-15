@@ -29,7 +29,7 @@
         heroStatsHtml = `
           <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:12px;">
             <div>
-              <div style="font-size:12px;color:rgba(245,248,255,0.74);">Tus sellos digitales</div>
+              <div style="font-size:12px;color:rgba(250, 247, 242,0.74);">Tus sellos digitales</div>
               <div class="tabular-nums" style="font-size:2.1rem;font-weight:800;line-height:1.1;">${p.visitas_acumuladas} / ${meta}</div>
             </div>
             ${PeyUI.vipBadge(p.nivel_vip)}
@@ -56,7 +56,7 @@
         heroStatsHtml = `
           <div style="display:flex;justify-content:space-between;align-items:flex-end;">
             <div>
-              <div style="font-size:12px;color:rgba(245,248,255,0.74);">Puntos acumulados</div>
+              <div style="font-size:12px;color:rgba(250, 247, 242,0.74);">Puntos acumulados</div>
               <div class="tabular-nums" style="font-size:2.25rem;font-weight:800;line-height:1.1;">${Number(p.puntos_saldo).toFixed(2)} <span style="font-size:14px;color:var(--mint);">pts</span></div>
             </div>
             ${PeyUI.vipBadge(p.nivel_vip)}
@@ -76,7 +76,7 @@
         heroStatsHtml = `
           <div style="display:flex;justify-content:space-between;align-items:flex-end;">
             <div>
-              <div style="font-size:12px;color:rgba(245,248,255,0.74);">Meta de consumo</div>
+              <div style="font-size:12px;color:rgba(250, 247, 242,0.74);">Meta de consumo</div>
               <div class="tabular-nums" style="font-size:1.85rem;font-weight:800;line-height:1.1;">${PeyUI.formatMXN(p.gasto_acumulado_mxn)} <span style="font-size:13px;font-weight:500;">/ ${PeyUI.formatMXN(meta)}</span></div>
             </div>
             ${PeyUI.vipBadge(p.nivel_vip)}
@@ -99,7 +99,7 @@
         heroStatsHtml = `
           <div style="display:flex;justify-content:space-between;align-items:flex-end;">
             <div>
-              <div style="font-size:12px;color:rgba(245,248,255,0.74);">Membresía VIP</div>
+              <div style="font-size:12px;color:rgba(250, 247, 242,0.74);">Membresía VIP</div>
               <div style="font-size:1.95rem;font-weight:800;line-height:1.1;">NIVEL ${PeyUI.escapeHtml(p.nivel_vip)}</div>
             </div>
             ${PeyUI.vipBadge(p.nivel_vip)}
@@ -152,10 +152,10 @@
             <div class="holo-pass-content">
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
                 <div style="display:flex;align-items:center;gap:10px;">
-                  <span class="brand-mark" style="width:34px;height:34px;font-size:15px;border-radius:10px;">P</span>
+                  <img class="brand-logo" src="assets/img/logo.png" alt="" style="width:34px;height:34px;" />
                   <div>
-                    <div style="font-weight:700;font-size:15px;color:#F5F8FF;">${PeyUI.escapeHtml(merchantName)}</div>
-                    <div style="font-size:12px;color:rgba(245,248,255,0.82);">${PeyUI.escapeHtml(c.nombre)} · <span class="mono">${PeyUI.escapeHtml(c.telefono)}</span></div>
+                    <div style="font-weight:700;font-size:15px;color:#FAF7F2;">${PeyUI.escapeHtml(merchantName)}</div>
+                    <div style="font-size:12px;color:rgba(250, 247, 242,0.82);">${PeyUI.escapeHtml(c.nombre)} · <span class="mono">${PeyUI.escapeHtml(c.telefono)}</span></div>
                   </div>
                 </div>
                 <span class="holo-chip-mark">${PeyIcons.icon("sparkles", 12)} ${PeyUI.escapeHtml(PeyUI.modeLabel(c.modo_actual))}</span>
@@ -200,7 +200,7 @@
                 }
               </div>
               <div style="flex-shrink:0;">
-                ${PeyCharts.renderProgressRingSvg(progressPct, 64, 6, "#24D6BE")}
+                ${PeyCharts.renderProgressRingSvg(progressPct, 64, 6, "#FFBE3B")}
               </div>
             </div>
           </section>
@@ -249,7 +249,7 @@
                           ${redeemed
                             .map(
                               (cp) => `
-                            <div class="coupon-card" style="opacity:0.78;border-color:var(--border-subtle);background:rgba(9,15,31,0.7);">
+                            <div class="coupon-card" style="opacity:0.78;border-color:var(--border-subtle);background:rgba(15, 11, 26,0.7);">
                               <div>
                                 <div class="mono" style="font-weight:700;color:var(--text-secondary);">${PeyUI.escapeHtml(cp.codigo_cupon)}</div>
                                 <div style="font-size:13px;color:var(--text-primary);">${PeyUI.escapeHtml(cp.descripcion)}</div>
@@ -338,11 +338,11 @@
           title: "Presenta este cupón en caja",
           bodyHtml: `
             <div style="text-align:center;">
-              <div style="font-size:14px;color:#CBD5E1;margin-bottom:14px;">${PeyUI.escapeHtml(desc)}</div>
-              <div style="display:inline-flex;padding:14px;border-radius:18px;background:#fff;box-shadow:0 16px 36px rgba(4,8,20,0.55), 0 0 24px rgba(36,214,190,0.28);">
+              <div style="font-size:14px;color:#D6CEE8;margin-bottom:14px;">${PeyUI.escapeHtml(desc)}</div>
+              <div style="display:inline-flex;padding:14px;border-radius:18px;background:#fff;box-shadow:0 16px 36px rgba(8, 5, 16,0.55), 0 0 24px rgba(255, 190, 59,0.28);">
                 ${PeyQR.renderQrSvg(code, 180)}
               </div>
-              <div class="mono" style="margin-top:14px;font-size:18px;font-weight:800;color:#F5F8FF;">${PeyUI.escapeHtml(code)}</div>
+              <div class="mono" style="margin-top:14px;font-size:18px;font-weight:800;color:#FAF7F2;">${PeyUI.escapeHtml(code)}</div>
             </div>
           `,
         });

@@ -5,88 +5,95 @@
 :root {
   color-scheme: dark;
 
-  /* Official Brand Canvas & Multi-Elevation Navy Surfaces */
-  --bg-ambient: #070C1A;
-  --bg-app: #0B1224;       /* Midnight Navy */
-  --bg-frame: #0E1830;
-  --deep-navy: #101B35;    /* Deep Navy */
-  --surface-navy: #152440; /* Surface Navy */
+  /* Vice City Sunset — fondos (Synthwave / Outrun Miami Vice) */
+  --bg-base: #0F0B1A;
+  --bg-surface: #18122B;
+  --bg-elevated: #231A3D;
 
-  --surface-1: #101B35;
-  --surface-2: #152440;
-  --surface-3: #1B2D4E;
-  --surface-obsidian: rgba(9, 15, 31, 0.86);
-  --surface-glass: rgba(16, 27, 53, 0.72);
-  --surface-glass-elevated: rgba(21, 36, 64, 0.82);
+  --bg-ambient: #0A0713;
+  --bg-app: #0F0B1A;
+  --bg-frame: #140F24;
+  --deep-navy: #18122B;
+  --surface-navy: #231A3D;
 
-  /* Brand & Semantic Accents */
-  --electric-blue: #3478F6;
-  --blue-600: #2563EB;
-  --blue-500: #3478F6;
-  --blue-400: #5B95FF;
-  --blue-soft: rgba(52, 120, 246, 0.18);
+  --surface-1: #18122B;
+  --surface-2: #231A3D;
+  --surface-3: #2D224E;
+  --surface-obsidian: rgba(15, 11, 26, 0.86);
+  --surface-glass: rgba(24, 18, 43, 0.72);
+  --surface-glass-elevated: rgba(35, 26, 61, 0.82);
 
-  --turquoise: #24D6BE;
-  --turquoise-2: #2DD4BF;
-  --turquoise-soft: rgba(36, 214, 190, 0.16);
+  /* Acentos de marca (los nombres históricos se conservan para no romper vistas) */
+  --accent-gold: #FFBE3B;
+  --accent-gold-ink: #0F0B1A;
+  --accent-sunset: #FF5B91;
+  --accent-violet: #8A4FFF;
 
-  --cyan-400: #22D3EE;
-  --cyan-300: #5CE1FF;
-  --cyan-soft: rgba(34, 211, 238, 0.15);
+  --electric-blue: #FF5B91;   /* acento primario: sunset */
+  --blue-600: #E63E7A;
+  --blue-500: #FF5B91;
+  --blue-400: #FF86AD;
+  --blue-soft: rgba(255, 91, 145, 0.18);
 
+  --turquoise: #FFBE3B;       /* acento secundario: gold */
+  --turquoise-2: #FFCE63;
+  --turquoise-soft: rgba(255, 190, 59, 0.16);
+
+  --cyan-400: #A77BFF;
+  --cyan-300: #C4A5FF;
+  --cyan-soft: rgba(167, 123, 255, 0.15);
+
+  --coral: #FF7AA8;
+  --coral-soft: rgba(255, 91, 145, 0.16);
+
+  --violet: #8A4FFF;
+  --lavender: #A77BFF;
+  --violet-soft: rgba(138, 79, 255, 0.2);
+  --lavender-soft: rgba(138, 79, 255, 0.2);
+
+  /* Indicadores de estado: colores YA ESTABLECIDOS, no forman parte del rebrand */
   --mint: #48E0B2;
   --mint-soft: rgba(72, 224, 178, 0.16);
-
-  --coral: #FF8FA3;
-  --coral-soft: rgba(255, 143, 163, 0.16);
-
-  --violet: #9875F5;
-  --lavender: #9875F5;
-  --violet-soft: rgba(152, 117, 245, 0.18);
-  --lavender-soft: rgba(152, 117, 245, 0.18);
-
   --amber: #FBBF24;
   --amber-soft: rgba(251, 191, 36, 0.16);
   --danger: #FB7185;
   --danger-soft: rgba(251, 113, 133, 0.16);
 
   /* Typography Colors */
-  --text-primary: #F5F8FF;
-  --text-secondary: #CBD5E1;
-  --text-muted: #8494B0;
+  --text-primary: #FAF7F2;
+  --text-secondary: #D6CEE8;
+  --text-muted: #B5A8CC;
 
-  /* Illuminated Hairline Borders */
-  --border-subtle: rgba(148, 163, 184, 0.13);
-  --border-strong: rgba(148, 163, 184, 0.25);
-  --border-glow-cyan: rgba(36, 214, 190, 0.36);
-  --border-glow-blue: rgba(52, 120, 246, 0.42);
-  --border-glow-violet: rgba(152, 117, 245, 0.42);
+  /* Bordes */
+  --border-subtle: rgba(255, 220, 168, 0.11);
+  --border-strong: rgba(255, 220, 168, 0.24);
+  --border-glow-cyan: rgba(255, 190, 59, 0.4);
+  --border-glow-blue: rgba(255, 91, 145, 0.45);
+  --border-glow-violet: rgba(138, 79, 255, 0.45);
 
-  /* Multidimensional Ambient & Holographic Gradients */
+  /* Gradientes ambientales */
   --hero-gradient:
-    radial-gradient(95% 120% at 96% 4%, rgba(52, 120, 246, 0.3) 0%, rgba(16, 27, 53, 0) 56%),
-    radial-gradient(80% 100% at 8% 100%, rgba(36, 214, 190, 0.18) 0%, rgba(16, 27, 53, 0) 58%),
-    radial-gradient(50% 60% at 52% 0%, rgba(152, 117, 245, 0.12) 0%, transparent 70%),
-    linear-gradient(145deg, #101B35 0%, #0B1224 100%);
+    radial-gradient(95% 120% at 96% 4%, rgba(255, 91, 145, 0.3) 0%, rgba(24, 18, 43, 0) 56%),
+    radial-gradient(80% 100% at 8% 100%, rgba(255, 190, 59, 0.16) 0%, rgba(24, 18, 43, 0) 58%),
+    radial-gradient(50% 60% at 52% 0%, rgba(138, 79, 255, 0.18) 0%, transparent 70%),
+    linear-gradient(145deg, #18122B 0%, #0F0B1A 100%);
 
   --holo-foil: linear-gradient(
     128deg,
-    rgba(36, 214, 190, 0.85) 0%,
-    rgba(52, 120, 246, 0.9) 26%,
-    rgba(152, 117, 245, 0.92) 54%,
-    rgba(255, 143, 163, 0.88) 80%,
-    rgba(72, 224, 178, 0.85) 100%
+    rgba(255, 190, 59, 0.9) 0%,
+    rgba(255, 91, 145, 0.92) 40%,
+    rgba(138, 79, 255, 0.92) 75%,
+    rgba(255, 190, 59, 0.85) 100%
   );
 
   --holo-card-bg:
-    radial-gradient(110% 90% at 92% 8%, rgba(255, 143, 163, 0.36) 0%, transparent 52%),
-    radial-gradient(95% 95% at 10% 10%, rgba(36, 214, 190, 0.34) 0%, transparent 55%),
-    radial-gradient(90% 90% at 75% 95%, rgba(152, 117, 245, 0.44) 0%, transparent 60%),
-    linear-gradient(138deg, #132245 0%, #1F2D6B 48%, #2E1F5E 100%);
-
+    radial-gradient(110% 90% at 92% 8%, rgba(255, 91, 145, 0.4) 0%, transparent 52%),
+    radial-gradient(95% 95% at 10% 10%, rgba(255, 190, 59, 0.26) 0%, transparent 55%),
+    radial-gradient(90% 90% at 75% 95%, rgba(138, 79, 255, 0.46) 0%, transparent 60%),
+    linear-gradient(138deg, #231A3D 0%, #34205F 48%, #4A1F5E 100%);
   /* Typography */
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --font-mono: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
@@ -105,16 +112,16 @@
   --radius-pill: 9999px;
 
   /* Depth & Soft Neon Shadows */
-  --shadow-xs: 0 2px 8px rgba(4, 8, 20, 0.35);
-  --shadow-sm: 0 10px 28px rgba(4, 8, 20, 0.38);
-  --shadow-md: 0 18px 44px rgba(4, 8, 20, 0.52);
-  --shadow-lg: 0 28px 68px rgba(3, 6, 16, 0.72);
-  --shadow-blue: 0 10px 26px rgba(52, 120, 246, 0.38);
-  --shadow-turquoise: 0 10px 26px rgba(36, 214, 190, 0.28);
+  --shadow-xs: 0 2px 8px rgba(8, 5, 16, 0.4);
+  --shadow-sm: 0 10px 28px rgba(8, 5, 16, 0.42);
+  --shadow-md: 0 18px 44px rgba(8, 5, 16, 0.56);
+  --shadow-lg: 0 28px 68px rgba(6, 3, 12, 0.74);
+  --shadow-blue: 0 10px 26px rgba(255, 91, 145, 0.36);
+  --shadow-turquoise: 0 10px 26px rgba(255, 190, 59, 0.3);
   --shadow-holo:
-    0 24px 56px rgba(5, 8, 22, 0.72),
-    0 0 36px rgba(152, 117, 245, 0.22),
-    0 0 24px rgba(36, 214, 190, 0.16);
+    0 24px 56px rgba(8, 5, 16, 0.74),
+    0 0 36px rgba(138, 79, 255, 0.28),
+    0 0 24px rgba(255, 91, 145, 0.2);
 
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -146,9 +153,9 @@ body {
   padding: 0;
   min-height: 100%;
   background:
-    radial-gradient(70% 50% at 12% 0%, rgba(52, 120, 246, 0.2) 0%, transparent 62%),
-    radial-gradient(50% 45% at 88% 12%, rgba(36, 214, 190, 0.12) 0%, transparent 60%),
-    radial-gradient(60% 50% at 82% 100%, rgba(152, 117, 245, 0.16) 0%, transparent 65%),
+    radial-gradient(70% 50% at 12% 0%, rgba(255, 91, 145, 0.2) 0%, transparent 62%),
+    radial-gradient(50% 45% at 88% 12%, rgba(255, 190, 59, 0.12) 0%, transparent 60%),
+    radial-gradient(60% 50% at 82% 100%, rgba(138, 79, 255, 0.16) 0%, transparent 65%),
     var(--bg-ambient);
   color: var(--text-primary);
   font-family: var(--font-sans);
@@ -157,6 +164,10 @@ body {
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, p, label, th, td, li, span, div {
+  font-family: inherit;
 }
 
 h1, h2, h3, h4, p {
@@ -181,6 +192,16 @@ textarea {
 }
 
 .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inter en todo: incluso códigos y referencias (cifras tabulares para alinear) */
+svg text,
+.mono,
+code,
+pre,
+kbd {
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 
