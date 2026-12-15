@@ -1,4 +1,4 @@
-==============================================================================
+si==============================================================================
 GUIA DE DESPLIEGUE EN PRODUCCION Y OPERACION LOCAL — PEYPOINTS BACKEND
 Dominio objetivo en Hostinger: atomsdemo.com
 ==============================================================================
@@ -98,4 +98,4 @@ Cuando tengas una carpeta compilada (por ejemplo dist/):
 1. Asegurate de copiar deploy\hostinger\.htaccess dentro de dist\.htaccess.
 2. Ejecuta:
    .\scripts\deploy-hostinger.ps1 -SourceDir "C:\ruta\a\tu\frontend\dist"
-==============================================================================
+==============================================================================Hola
