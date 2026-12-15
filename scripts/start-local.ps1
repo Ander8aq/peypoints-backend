@@ -14,7 +14,7 @@ if (-not (Test-Path $VenvPython)) {
 
 Write-Host ""
 Write-Host "==============================================================" -ForegroundColor Cyan
-Write-Host "  PeyPoints Backend corriendo en Localhost (Puerto $Port)" -ForegroundColor Cyan
+Write-Host "  LoyalT Backend corriendo en Localhost (Puerto $Port)" -ForegroundColor Cyan
 Write-Host "==============================================================" -ForegroundColor Cyan
 Write-Host "  Consola Interactiva : http://localhost:$Port/dev-console" -ForegroundColor Green
 Write-Host "  Swagger UI (/docs)  : http://localhost:$Port/docs" -ForegroundColor Green
@@ -24,5 +24,6 @@ Write-Host "==============================================================" -For
 Write-Host "  Presiona Ctrl + C para detener el servidor." -ForegroundColor DarkGray
 Write-Host ""
 
-& $VenvPython seed.py
+& $VenvPython seed.py
+
 & $VenvPython -m uvicorn app.main:app --reload --host 0.0.0.0 --port $Port

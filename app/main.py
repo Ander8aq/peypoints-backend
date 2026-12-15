@@ -275,7 +275,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await pey_client.startup()
     exp_task = asyncio.create_task(_background_expiration_loop())
     logger.info(
-        "PeyPoints Backend iniciado (env=%s, pey_mode=%s)",
+        "LoyalT Backend iniciado (env=%s, pey_mode=%s)",
         settings.app_env,
         settings.pey_mode,
     )
@@ -286,11 +286,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         with suppress(asyncio.CancelledError):
             await exp_task
         await pey_client.shutdown()
-        logger.info("PeyPoints Backend detenido.")
+        logger.info("LoyalT Backend detenido.")
 
 
 app = FastAPI(
-    title="PeyPoints / Lealtad CoDi API",
+    title="LoyalT / Lealtad CoDi API",
     description=(
         "Core Backend transaccional para cobros CoDi vía Pey, autenticación JWT con roles, "
         "doble confirmación de cobros, validación criptográfica de Standard Webhooks, "
@@ -2399,7 +2399,7 @@ if (_STATIC_DIR / "assets").is_dir():
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def frontend_root() -> HTMLResponse:
-    """Sirve la aplicación web principal PeyPoints."""
+    """Sirve la aplicación web principal LoyalT."""
     return HTMLResponse(content=(_STATIC_DIR / "index.html").read_text(encoding="utf-8"))
 
 

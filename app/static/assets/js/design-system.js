@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 2.0 — Design System Helpers, Formatters, Modals & Toasts
+   LoyalT 2.0 — Design System Helpers, Formatters, Modals & Toasts
    ========================================================================== */
 
 (function (global) {

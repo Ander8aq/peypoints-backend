@@ -1,5 +1,5 @@
 -- =============================================================================
--- PeyPoints / Lealtad CoDi — Esquema Relacional MySQL / MariaDB (Hostinger)
+-- LoyalT / Lealtad CoDi — Esquema Relacional MySQL / MariaDB (Hostinger)
 -- Nota: El contenedor ejecuta automáticamente SQLModel.metadata.create_all() y
 -- seed.py al arrancar, pero este archivo sirve como referencia o importación
 -- directa en phpMyAdmin si se desea inspeccionar la estructura manualmente.

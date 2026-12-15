@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 2.0 — API & WebSocket Client (v2.0 JWT/RBAC & Schema Compatible)
+   LoyalT 2.0 — API & WebSocket Client (v2.0 JWT/RBAC & Schema Compatible)
    ========================================================================== */
 
 (function (global) {
@@ -385,7 +385,7 @@
         accion: "REGLA_LEALTAD_ACTIVA",
         referencia: cfg.modo_lealtad || "VISITS",
         estado: cfg.activo ? "OK" : "WARN",
-        detalle: `Comercio ${cfg.nombre_negocio || "PeyPoints"} en modalidad ${cfg.modo_lealtad || "VISITS"} (${cfg.activo ? "activa" : "pausada"}).`,
+        detalle: `Comercio ${cfg.nombre_negocio || "LoyalT"} en modalidad ${cfg.modo_lealtad || "VISITS"} (${cfg.activo ? "activa" : "pausada"}).`,
         metadata_json: {
           modo_lealtad: cfg.modo_lealtad,
           activo: cfg.activo,

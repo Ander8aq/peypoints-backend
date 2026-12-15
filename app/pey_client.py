@@ -253,7 +253,7 @@ class PeyClient:
             tx_id = f"pey_tx_{uuid.uuid4().hex[:12]}"
             codi_ref = self._numeric_codi_ref(order_ref)
             mock_qr = (
-                f"CODI://PEYPOINTS?tx={tx_id}&ref={codi_ref}&amount={amount_float:.2f}"
+                f"CODI://LOYALT?tx={tx_id}&ref={codi_ref}&amount={amount_float:.2f}"
                 f"&concept={concept[:20]}"
             )
             logger.info("[PEY MOCK] /codi/qr amount=%s tx=%s", amount_float, tx_id)

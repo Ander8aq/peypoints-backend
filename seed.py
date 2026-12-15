@@ -1,4 +1,4 @@
-"""Script semilla idempotente para inicializar datos de demostración de PeyPoints."""
+"""Script semilla idempotente para inicializar datos de demostración de LoyalT."""
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -66,16 +66,23 @@ def run_seed() -> None:
         if not admin_user:
             admin_user = Usuario(
                 username=settings.seed_admin_username,
-                nombre="Administrador PeyPoints",
+                nombre="Administrador LoyalT",
                 password_hash=hash_password(settings.seed_admin_password),
                 rol=RolUsuario.ADMIN.value,
                 negocio_id=negocio.id,  # type: ignore[arg-type]
                 activo=True,
             )
             session.add(admin_user)
-        elif not verify_password(settings.seed_admin_password, admin_user.password_hash):
-            admin_user.password_hash = hash_password(settings.seed_admin_password)
-            session.add(admin_user)
+        else:
+            dirty_admin = False
+            if not verify_password(settings.seed_admin_password, admin_user.password_hash):
+                admin_user.password_hash = hash_password(settings.seed_admin_password)
+                dirty_admin = True
+            if "PeyPoints" in (admin_user.nombre or ""):
+                admin_user.nombre = "Administrador LoyalT"
+                dirty_admin = True
+            if dirty_admin:
+                session.add(admin_user)
 
         cajero_user = session.exec(
             select(Usuario).where(Usuario.username == settings.seed_cajero_username)
@@ -222,7 +229,7 @@ def run_seed() -> None:
             emp_cine = EmpresaAfiliada(
                 nombre="Cine Reforma",
                 giro="Entretenimiento",
-                descripcion="Salas de cine afiliadas con beneficios exclusivos PeyPoints.",
+                descripcion="Salas de cine afiliadas con beneficios exclusivos LoyalT.",
                 contacto="alianzas@cinereforma.mx",
                 ubicacion="Av. Reforma 120, Toluca",
                 activa=True,

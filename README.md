@@ -1,4 +1,4 @@
-# PeyPoints / Lealtad CoDi — Core Backend (Ruta 1)
+# LoyalT / Lealtad CoDi — Core Backend (Ruta 1)
 
 Backend transaccional para **Hackatón México 2026** construido con **FastAPI**, **SQLModel**, **HTTPX**, **Standard Webhooks** y **WebSockets** para orquestar cobros CoDi vía **Pey** (`POST /codi/pn`, `POST /codi/qr`) y un **Motor de Lealtad Strategy** multirregla.
 

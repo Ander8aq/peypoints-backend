@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $ProjectRoot
 
-Write-Host "=== PeyPoints Backend :: Configuracion Local (Windows) ===" -ForegroundColor Cyan
+Write-Host "=== LoyalT Backend :: Configuracion Local (Windows) ===" -ForegroundColor Cyan
 
 $VenvPython = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {

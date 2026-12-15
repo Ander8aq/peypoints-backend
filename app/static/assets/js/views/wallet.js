@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 3.0 — Módulo 6: Tarjeta del Cliente (Holographic Digital Wallet)
+   LoyalT 3.0 — Módulo 6: Tarjeta del Cliente (Holographic Digital Wallet)
    ========================================================================== */
 
 (function (global) {

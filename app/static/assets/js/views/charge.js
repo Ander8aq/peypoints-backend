@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 3.0 — Módulo 1: Cobrar (POS Keypad, QR CoDi, Expiración y Comprobante)
+   LoyalT 3.0 — Módulo 1: Cobrar (POS Keypad, QR CoDi, Expiración y Comprobante)
    ========================================================================== */
 
 (function (global) {
@@ -263,7 +263,7 @@
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
                   <div class="codi-standee-brand" style="margin-bottom:0;">
                     <img class="brand-logo" src="assets/img/logo.png" alt="" style="width:26px;height:26px;" />
-                    <span>PeyPoints</span>
+                    <span>LoyalT</span>
                   </div>
                   ${
                     active.estado === "PENDING" && active.expira_en
@@ -299,7 +299,7 @@
               <div style="position:relative;z-index:2;">
                 <div class="codi-standee-brand">
                   <img class="brand-logo" src="assets/img/logo.png" alt="" style="width:26px;height:26px;" />
-                  <span>PeyPoints CoDi</span>
+                  <span>LoyalT CoDi</span>
                 </div>
                 <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:6px;">
                   ${state.chargeCanal === "QR" ? "Vista previa · QR dinámico en mostrador" : "Vista previa · Notificación Push bancaria"}

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 2.0 — Centralized Reactive Application State
+   LoyalT 2.0 — Centralized Reactive Application State
    ========================================================================== */
 
 (function (global) {

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 2.0 — Dark Fintech Minimalist SVG Charts & Progress Rings
+   LoyalT 2.0 — Dark Fintech Minimalist SVG Charts & Progress Rings
    ========================================================================== */
 
 (function (global) {
@@ -253,7 +253,7 @@
         </div>
         <div>
           <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;gap:8px;">
-            <span style="font-weight:600;color:#D6CEE8;">CoDi vía PeyPoints (0% comisión)</span>
+            <span style="font-weight:600;color:#D6CEE8;">CoDi vía LoyalT (0% comisión)</span>
             <span class="tabular-nums" style="font-weight:700;color:#FFBE3B;white-space:nowrap;">$${codiCost.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN</span>
           </div>
           <div style="height:10px;background:rgba(255, 220, 168,0.14);border-radius:999px;overflow:hidden;">

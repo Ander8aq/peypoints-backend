@@ -51,7 +51,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "PeyPoints Backend"
+    app_name: str = "LoyalT Backend"
     app_env: str = "development"
     log_level: str = "INFO"
     host: str = "0.0.0.0"

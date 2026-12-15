@@ -6,7 +6,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: APP_NAME
-        value: PeyPoints Backend
+        value: LoyalT Backend
       - key: APP_ENV
         value: production
       - key: LOG_LEVEL

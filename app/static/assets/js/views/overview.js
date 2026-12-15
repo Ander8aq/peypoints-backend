@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 3.0 — Módulo Resumen: Futuristic Fintech & Holographic Loyalty
+   LoyalT 3.0 — Módulo Resumen: Futuristic Fintech & Holographic Loyalty
    ========================================================================== */
 
 (function (global) {
@@ -499,7 +499,7 @@
                 <img class="brand-logo" src="assets/img/logo.png" alt="" style="width:30px;height:30px;" />
                 <div>
                   <div style="font-weight:700;font-size:14px;color:#FAF7F2;">${PeyUI.escapeHtml(cfg?.nombre_negocio || "Comercio")}</div>
-                  <div style="font-size:11px;color:rgba(250, 247, 242,0.74);">PeyPoints Pass · ${PeyUI.escapeHtml(activeMode)}</div>
+                  <div style="font-size:11px;color:rgba(250, 247, 242,0.74);">LoyalT Pass · ${PeyUI.escapeHtml(activeMode)}</div>
                 </div>
               </div>
               <span class="holo-chip-mark">

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 2.0 — Lucide Iconography (Exact Lucide 24x24 SVG Paths)
+   LoyalT 2.0 — Lucide Iconography (Exact Lucide 24x24 SVG Paths)
    ========================================================================== */
 
 (function (global) {

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 2.0 — Configuración (Backend Connection & System Diagnostics)
+   LoyalT 2.0 — Configuración (Backend Connection & System Diagnostics)
    ========================================================================== */
 
 (function (global) {

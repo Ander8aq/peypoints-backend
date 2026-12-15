@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 3.0 — Módulo 5: Auditoría Técnica (Bitácora Persistente, WS & ROI)
+   LoyalT 3.0 — Módulo 5: Auditoría Técnica (Bitácora Persistente, WS & ROI)
    ========================================================================== */
 
 (function (global) {

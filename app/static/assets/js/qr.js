@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 2.0 — Pure JS QR Code SVG Generator (EC Level M, Versions 1..10)
+   LoyalT 2.0 — Pure JS QR Code SVG Generator (EC Level M, Versions 1..10)
    Generates scannable ISO/IEC 18004 QR codes locally with zero CDN dependency.
    ========================================================================== */
 
@@ -320,7 +320,7 @@
       );
       return `<img src="${safeSrc}" width="${pixelSize}" height="${pixelSize}" style="display:block;width:${pixelSize}px;height:${pixelSize}px;border-radius:8px;background:#FFFFFF;object-fit:contain;" alt="Código QR CoDi" />`;
     }
-    const encoded = encodeBytes(raw || "PEYPOINTS");
+    const encoded = encodeBytes(raw || "LOYALT");
     const { size, grid } = buildMatrix(encoded.version, encoded.data);
     const paths = [];
     for (let r = 0; r < size; r++) {

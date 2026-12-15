@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 3.0 — Módulo 3: Clientes / CRM (Dribbble Grid + Real DB Insights)
+   LoyalT 3.0 — Módulo 3: Clientes / CRM (Dribbble Grid + Real DB Insights)
    ========================================================================== */
 
 (function (global) {
@@ -534,7 +534,7 @@
         bodyHtml: `
           <div style="display:flex;flex-direction:column;gap:10px;">
             <div class="field"><label class="field-label">Nombre empresa</label><input id="afNombre" class="input" placeholder="Ej. Panadería Sol" /></div>
-            <div class="field"><label class="field-label">Descripción</label><input id="afDesc" class="input" placeholder="Descuentos exclusivos para clientes PeyPoints" /></div>
+            <div class="field"><label class="field-label">Descripción</label><input id="afDesc" class="input" placeholder="Descuentos exclusivos para clientes LoyalT" /></div>
             <div class="field"><label class="field-label">Título recompensa</label><input id="afRecTitulo" class="input" placeholder="Ej. 15% de descuento" /></div>
             <div class="grid grid-2" style="gap:8px;">
               <div class="field"><label class="field-label">Nivel mínimo</label><select id="afNivel" class="select"><option value="BRONCE">BRONCE</option><option value="PLATA">PLATA</option><option value="ORO">ORO</option></select></div>

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 3.0 — Módulo 2: Pagos en Vivo (Real-Time Operations & Inspector)
+   LoyalT 3.0 — Módulo 2: Pagos en Vivo (Real-Time Operations & Inspector)
    ========================================================================== */
 
 (function (global) {

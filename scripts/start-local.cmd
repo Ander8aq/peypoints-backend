@@ -12,7 +12,7 @@ if not exist ".venv\Scripts\python.exe" (
 
 echo.
 echo ==============================================================
-echo   PeyPoints Backend corriendo en Localhost (Puerto %PORT%)
+echo   LoyalT Backend corriendo en Localhost (Puerto %PORT%)
 echo ==============================================================
 echo   Consola Interactiva : http://localhost:%PORT%/dev-console
 echo   Swagger UI (/docs)  : http://localhost:%PORT%/docs

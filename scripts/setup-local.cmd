@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0.."
 
-echo === PeyPoints Backend :: Configuracion Local (Windows) ===
+echo === LoyalT Backend :: Configuracion Local (Windows) ===
 
 if not exist ".venv\Scripts\python.exe" (
     if exist ".venv" (

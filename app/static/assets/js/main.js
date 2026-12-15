@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 2.0 — Main Controller, Router & WebSocket Orchestrator
+   LoyalT 2.0 — Main Controller, Router & WebSocket Orchestrator
    ========================================================================== */
 
 (function (global) {
@@ -453,7 +453,7 @@
         <div style="display:flex;align-items:center;gap:10px;">
           <img class="brand-logo" src="assets/img/logo.png" alt="" width="38" height="38" />
           <div>
-            <h2 class="view-title" style="font-size:1.2rem;">PeyPoints</h2>
+            <h2 class="view-title" style="font-size:1.2rem;">LoyalT</h2>
             <p class="view-desc" style="margin:0;">Inicia sesión para continuar</p>
           </div>
         </div>

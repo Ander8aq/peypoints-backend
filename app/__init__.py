@@ -1,1 +1,1 @@
-"""PeyPoints / Lealtad CoDi Core Backend."""
+"""LoyalT / Lealtad CoDi Core Backend."""

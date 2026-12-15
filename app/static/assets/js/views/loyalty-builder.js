@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PeyPoints 3.0 — Módulo 4: Programa de Lealtad (Constructor Avanzado + Holo Pass)
+   LoyalT 3.0 — Módulo 4: Programa de Lealtad (Constructor Avanzado + Holo Pass)
    ========================================================================== */
 
 (function (global) {
@@ -231,7 +231,7 @@
               <img class="brand-logo" src="assets/img/logo.png" alt="" style="width:28px;height:28px;" />
               <div>
                 <div style="font-weight:700;font-size:14px;color:#FAF7F2;">${PeyUI.escapeHtml(merchantName)}</div>
-                <div style="font-size:11px;color:rgba(250, 247, 242,0.74);">Tarjeta Digital PeyPoints</div>
+                <div style="font-size:11px;color:rgba(250, 247, 242,0.74);">Tarjeta Digital LoyalT</div>
               </div>
             </div>
             <span class="holo-chip-mark">
