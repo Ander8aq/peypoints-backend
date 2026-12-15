@@ -159,7 +159,11 @@ class PeyClient:
         raw_nested = data.get("data")
         nested: dict[str, Any] = raw_nested if isinstance(raw_nested, dict) else {}
         qr = (
-            data.get("qrCode")
+            data.get("qrImage")
+            or data.get("image")
+            or nested.get("qrImage")
+            or nested.get("image")
+            or data.get("qrCode")
             or data.get("qr_code")
             or data.get("qrData")
             or data.get("qr_data")
@@ -167,16 +171,19 @@ class PeyClient:
             or data.get("cadenaQr")
             or data.get("cadenaInformacion")
             or data.get("qrString")
-            or data.get("qrImage")
-            or data.get("image")
             or nested.get("qrCode")
             or nested.get("qr_code")
             or nested.get("qrData")
             or nested.get("qr_data")
             or nested.get("cadenaQr")
-            or nested.get("qrImage")
+            or nested.get("qrString")
         )
-        return str(qr) if qr else None
+        if not qr:
+            return None
+        qr_str = str(qr).strip()
+        if qr_str.startswith("iVBOR"):
+            return f"data:image/png;base64,{qr_str}"
+        return qr_str
 
     async def create_push_notification(
         self,
@@ -212,11 +219,12 @@ class PeyClient:
                 mocked=True,
             )
 
+        exp_val = max(360, int(expiration_seconds or self._settings.pey_default_expiration_seconds))
         payload: dict[str, Any] = {
             "amount": amount_float,
             "phoneNumber": phone_number,
             "concept": concept[:40],
-            "expiration": expiration_seconds or self._settings.pey_default_expiration_seconds,
+            "expiration": exp_val,
             "numRef": self._numeric_codi_ref(order_ref),
             "metadata": {"order_ref": order_ref},
         }
@@ -264,12 +272,14 @@ class PeyClient:
                 mocked=True,
             )
 
+        exp_val = max(360, int(expiration_seconds or self._settings.pey_default_expiration_seconds))
         payload: dict[str, Any] = {
             "amount": amount_float,
             "concept": concept[:40],
-            "expiration": expiration_seconds or self._settings.pey_default_expiration_seconds,
+            "expiration": exp_val,
             "numRef": self._numeric_codi_ref(order_ref),
             "metadata": {"order_ref": order_ref},
+            "generateImage": True,
         }
         if self._settings.pey_bank_account_id:
             payload["bankAccountId"] = self._settings.pey_bank_account_id

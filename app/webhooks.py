@@ -201,7 +201,14 @@ async def process_verified_pey_event(
     )
     pey_tx_id = str(tx_id_raw) if tx_id_raw else None
 
-    codi_qr_id_raw = data_obj.get("codiQrId") or payload.get("codiQrId")
+    codi_qr_id_raw = (
+        data_obj.get("codiQrId")
+        or data_obj.get("codiPnId")
+        or payload.get("codiQrId")
+        or payload.get("codiPnId")
+        or metadata.get("codiQrId")
+        or metadata.get("codiPnId")
+    )
     codi_qr_id = str(codi_qr_id_raw) if codi_qr_id_raw else None
 
     order_ref_raw = (
