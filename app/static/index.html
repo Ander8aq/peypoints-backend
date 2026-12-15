@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PeyPoints · Pagos CoDi &amp; Fidelización Inteligente</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/tokens.css" />
+  <link rel="stylesheet" href="assets/css/components.css" />
+  <link rel="stylesheet" href="assets/css/layout.css" />
+  <link rel="stylesheet" href="assets/css/modules.css" />
+</head>
+<body>
+  <div class="app-frame-outer">
+    <div class="app-shell">
+      <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+      <!-- Deep Navy Sidebar -->
+      <aside id="appSidebar" class="sidebar" aria-label="Navegación principal">
+        <div>
+          <div class="sidebar-brand">
+            <div class="brand-mark" aria-hidden="true">P</div>
+            <div class="brand-text">
+              <span class="brand-name">PeyPoints</span>
+              <span class="brand-tag">CoDi &amp; Lealtad</span>
+            </div>
+          </div>
+
+          <div class="sidebar-section-label">Operación</div>
+          <nav id="sidebarPrimaryNav" class="sidebar-nav"></nav>
+
+          <div id="sidebarLoyaltyLabel" class="sidebar-section-label">Lealtad y análisis</div>
+          <nav id="sidebarLoyaltyNav" class="sidebar-nav"></nav>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="role-switcher-card">
+            <div class="role-switcher-label">Contexto de vista</div>
+            <div class="role-pills" role="group" aria-label="Cambiar rol">
+              <button type="button" class="role-pill is-active" data-role="admin">Comercio</button>
+              <button type="button" class="role-pill" data-role="client">Cliente</button>
+            </div>
+          </div>
+
+          <div class="sidebar-status-grid">
+            <div class="sidebar-status-pill" data-tooltip="Estado de conexión con FastAPI">
+              <span id="sidebarApiDot" class="status-dot"></span>
+              <span id="sidebarApiLabel">API MOCK</span>
+            </div>
+            <div class="sidebar-status-pill" data-tooltip="Canal en tiempo real /ws/tablero">
+              <span id="sidebarWsDot" class="status-dot"></span>
+              <span id="sidebarWsLabel">WebSocket en vivo</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Workspace -->
+      <div class="main-workspace">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button type="button" id="mobileMenuBtn" class="mobile-menu-btn" aria-label="Abrir menú">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+            </button>
+            <div class="topbar-title-wrap">
+              <div class="topbar-breadcrumb">
+                <span>PeyPoints</span>
+                <span>/</span>
+                <span id="topbarCrumb">Resumen</span>
+              </div>
+              <h1 id="topbarMerchantTitle" class="topbar-title">Sin Culpa Coffee &amp; Bakery</h1>
+            </div>
+          </div>
+
+          <div class="topbar-actions">
+            <div class="header-role-switch" role="group" aria-label="Selector de perfil">
+              <button type="button" class="header-role-btn is-active" data-role="admin">Comercio</button>
+              <button type="button" class="header-role-btn" data-role="client">Cliente</button>
+            </div>
+            <span id="topbarModePill" class="badge badge-turquoise">CoDi</span>
+            <button type="button" id="topbarNotifBtn" class="notif-pill-btn" data-nav="live" title="Notificaciones y cobros pendientes">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              <span id="topbarNotifText">0 pendientes</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm topbar-wallet-shortcut" data-nav="wallet">
+              Tarjeta cliente
+            </button>
+          </div>
+        </header>
+
+        <main id="viewOutlet" class="content-container" tabindex="-1"></main>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Navegación móvil"></nav>
+
+  <!-- Portals -->
+  <div id="modalRoot"></div>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- Core Scripts -->
+  <script src="assets/js/icons.js" defer></script>
+  <script src="assets/js/qr.js" defer></script>
+  <script src="assets/js/charts.js" defer></script>
+  <script src="assets/js/design-system.js" defer></script>
+  <script src="assets/js/api.js" defer></script>
+  <script src="assets/js/state.js" defer></script>
+  <script src="assets/js/views/overview.js" defer></script>
+  <script src="assets/js/views/charge.js" defer></script>
+  <script src="assets/js/views/live-payments.js" defer></script>
+  <script src="assets/js/views/customers.js" defer></script>
+  <script src="assets/js/views/loyalty-builder.js" defer></script>
+  <script src="assets/js/views/audit.js" defer></script>
+  <script src="assets/js/views/wallet.js" defer></script>
+  <script src="assets/js/views/settings.js" defer></script>
+  <script src="assets/js/main.js" defer></script>
+</body>
+</html>
