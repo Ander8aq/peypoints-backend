@@ -93,7 +93,8 @@ OPCION B — RAILWAY.APP
 
 ==============================================================================
 5. NOTA PARA DESPLEGAR UN FRONTEND REACT / VITE COMPILADO (dist/)
-==============================================================================
+==============================================================================hola si
+
 Cuando tengas una carpeta compilada (por ejemplo dist/):
 1. Asegurate de copiar deploy\hostinger\.htaccess dentro de dist\.htaccess.
 2. Ejecuta:
